@@ -1,0 +1,13 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "clearcore",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/clearcore",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [ { "name": "clearcore", "configurePreset": "clearcore" } ]
+}

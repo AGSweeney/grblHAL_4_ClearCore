@@ -1,0 +1,16 @@
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
+find_program(ARM_GCC arm-none-eabi-gcc REQUIRED)
+get_filename_component(ARM_BIN "${ARM_GCC}" DIRECTORY)
+set(CMAKE_C_COMPILER   "${ARM_GCC}")
+set(CMAKE_ASM_COMPILER "${ARM_GCC}")
+find_program(CMAKE_CXX_COMPILER arm-none-eabi-g++ HINTS "${ARM_BIN}" REQUIRED)
+find_program(CMAKE_OBJCOPY arm-none-eabi-objcopy HINTS "${ARM_BIN}" REQUIRED)
+find_program(CMAKE_SIZE arm-none-eabi-size HINTS "${ARM_BIN}" REQUIRED)
+
+set(CPU_FLAGS "-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16")
+set(CMAKE_C_FLAGS_INIT   "${CPU_FLAGS} -ffunction-sections -fdata-sections")
+set(CMAKE_CXX_FLAGS_INIT "${CPU_FLAGS} -ffunction-sections -fdata-sections -fno-threadsafe-statics -fno-exceptions -fno-rtti")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "${CPU_FLAGS}")

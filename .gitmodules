@@ -1,0 +1,9 @@
+[submodule "grbl"]
+	path = grbl
+	url = https://github.com/grblHAL/core
+[submodule "networking"]
+	path = networking
+	url = https://github.com/grblHAL/Plugin_networking
+[submodule "lib/EnhancedClearCore"]
+	path = lib/EnhancedClearCore
+	url = https://github.com/AGSweeney/EnhancedClearCoreLibrary
