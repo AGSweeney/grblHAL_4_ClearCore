@@ -34,6 +34,7 @@ target_include_directories(clearcore PRIVATE
   ${CC}/hpl/mclk ${CC}/hpl/port ${CC}/hpl/usb ${CC}/hri ${CC}/usb ${CC}/usb/class/cdc
   ${CC}/usb/class/cdc/device ${CC}/usb/device)
 target_compile_definitions(clearcore PUBLIC __SAME53N19A__ ARM_MATH_CM4)
+target_compile_options(clearcore PRIVATE -O2) # 5 kHz sample interrupt
 target_compile_features(clearcore PUBLIC cxx_std_11)
 
 # IPv4 only: same stack as the library, without PPP, 6LoWPAN and the threaded APIs.

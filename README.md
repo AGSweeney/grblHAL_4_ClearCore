@@ -3,8 +3,9 @@
 grblHAL driver for the Teknic ClearCore (ATSAME53N19A), based on the
 [Enhanced ClearCore Library](https://github.com/AGSweeney/EnhancedClearCoreLibrary).
 
-**Status: build scaffold only.** The library, lwIP and a blink example build with
-GCC and CMake. The grblHAL driver itself is not written yet.
+**Status: early development, no motion yet.** grblHAL boots on the ClearCore and
+talks over USB, with settings stored in flash. No motor, spindle, coolant, limit
+or probe I/O is driven. A motion command stays in `Run` until a soft reset.
 
 ## Layout
 
@@ -25,8 +26,14 @@ not in the default Studio location).
     cmake --preset clearcore
     cmake --build --preset clearcore
 
-The image is `build/clearcore/blink.bin`, linked for the bootloader at 0x4000. The last 8 KB
+The image is `build/clearcore/grblHAL.bin`, linked for the bootloader at 0x4000. The last 8 KB
 of flash (0x7E000) is reserved for grblHAL settings.
+
+## Flash and test
+
+    pwsh tools/flash.ps1            # keeps the settings
+    pwsh tools/flash.ps1 -Erase     # chip erase first, do not rely on settings surviving
+    python tools/smoke_test.py COM3 # needs pyserial; commands no motion
 
 ## Licence
 

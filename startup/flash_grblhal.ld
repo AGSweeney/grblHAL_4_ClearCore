@@ -218,4 +218,7 @@ SECTIONS
 
 	/* Check if data + heap + stack exceeds RAM limit */
 	ASSERT(__StackLimit >= __HeapLimit, "region RAM overflowed with stack")
+
+	/* Settings are erased in the upper bank while interrupts run from the lower one */
+	ASSERT(__etext + SIZEOF(.data) <= 0x40000, "program must fit in the lower flash bank")
 }

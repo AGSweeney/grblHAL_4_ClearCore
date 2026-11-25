@@ -5,6 +5,11 @@ set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_CXX_EXTENSIONS ON)
 
+# Size for cold code; the sample interrupt path is raised to -O2 below and in clearcore.cmake.
+set(CMAKE_C_FLAGS_RELEASE "-Os -DNDEBUG")
+set(CMAKE_CXX_FLAGS_RELEASE "-Os -DNDEBUG")
+add_compile_options(-fno-unwind-tables -fno-asynchronous-unwind-tables)
+
 include(cmake/clearcore.cmake)
 
 # Firmware image: bootloader-relative link, .bin for bossac at 0x4000.
@@ -22,3 +27,15 @@ endfunction()
 
 add_executable(blink examples/blink/main.cpp)
 clearcore_image(blink)
+
+# grblHAL
+include(grbl/CMakeLists.txt)
+add_executable(grblHAL src/main.c src/driver.c src/usb_stream.c src/nvs_flash.c src/clearcore_shim.cpp)
+target_include_directories(grblHAL PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(grblHAL PRIVATE grbl)
+clearcore_image(grblHAL)
+set_source_files_properties(grbl/stepper.c src/driver.c src/usb_stream.c src/clearcore_shim.cpp
+  PROPERTIES COMPILE_OPTIONS -O2)
+# UsbManager.h needs the library's internal USB headers; keep them away from the C sources.
+set_source_files_properties(src/clearcore_shim.cpp PROPERTIES INCLUDE_DIRECTORIES
+  "${CC}/config;${CC}/hal/include;${CC}/hal/utils/include;${CC}/hpl/core;${CC}/hpl/port;${CC}/hpl/usb;${CC}/hri;${CC}/usb;${CC}/usb/class/cdc;${CC}/usb/class/cdc/device;${CC}/usb/device")

@@ -1,0 +1,30 @@
+/*
+  driver.h - driver configuration
+
+  Part of grblHAL driver for Teknic ClearCore
+
+  Copyright (c) 2026 Adam G. Sweeney
+
+  GPL-3.0-or-later, see COPYING.
+*/
+
+#pragma once
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#include "sam.h"
+#include "grbl/hal.h"
+
+#ifndef OVERRIDE_MY_MACHINE
+#include "my_machine.h"
+#endif
+
+#include "grbl/driver_opts.h"
+#include "boards/clearcore_map.h"
+#include "grbl/driver_opts2.h"
+
+const io_stream_t *usb_stream_init (void);
+void usb_stream_poll (void);
+
+bool nvs_flash_init (void);
