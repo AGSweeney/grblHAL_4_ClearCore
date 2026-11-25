@@ -25,7 +25,7 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | Limits, homing, probe, control inputs | Not yet |
 | Spindle, coolant, auxiliary I/O | Not yet |
 | Ethernet (Telnet, WebSocket) | Not yet |
-| 4th axis (M3) | Builds with `N_AXIS 4`, untested |
+| 4th axis (M3) | Compiles with `N_AXIS 4` but does not fit the flash layout yet, see Building |
 
 What has been checked on hardware, so far with two uncoupled ClearPath-SD motors on M0 and
 M1, 6400 steps/rev:
