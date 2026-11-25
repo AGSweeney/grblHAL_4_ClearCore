@@ -23,10 +23,14 @@
 
 #include "driver.h"
 #include "clearcore_shim.h"
+#include "step_clock.h"
 #include "grbl/state_machine.h"
 #include "grbl/task.h"
 
 #define F_CPU_HZ       120000000UL
+#define HLFB_SAMPLES   25                  // HLFB filter: 5 ms
+#define ESTOP_HOLD     (CC_SAMPLE_HZ / 4)  // Motors hold position for 250 ms before they are disabled
+#define READY_TIMEOUT  (CC_SAMPLE_HZ * 10) // Maximum wait for motors before motion: 10 s
 #define US_PER_SAMPLE  (1000000UL / CC_SAMPLE_HZ)
 #define SAMPLES_PER_MS (CC_SAMPLE_HZ / 1000)
 
@@ -40,7 +44,156 @@ static struct {
     delay_callback_ptr callback;
 } delay = {0};
 
+static volatile bool wait_ready = false; // Hold the step clock until the motors are ready.
+static volatile axes_signals_t motor_request = {0}, motor_ready = {0};
+static volatile axes_signals_t motor_faults = {0};
+static volatile bool estop = true;
+static volatile uint32_t estop_hold = 0; // Samples until the motors are disabled, 0 when done.
+static volatile uint32_t isr_cycles_max = 0, isr_events_max = 0, sample_isr_max = 0;
+
+// Foreground or interrupt context.
+static void motor_enable (uint_fast8_t idx, bool on)
+{
+    uint32_t primask;
+
+    if(on && (estop || estop_hold))
+        return;
+
+    primask = __get_PRIMASK();
+
+    __disable_irq();
+    if(bit_istrue(motor_request.bits, bit(idx)) != on) {
+        motor_request.bits ^= bit(idx);
+        motor_ready.bits &= ~bit(idx);
+    }
+    __set_PRIMASK(primask);
+
+    cc_motor_enable(idx, on); // Enables interrupts.
+}
+
 /* Interrupt context */
+
+// Enabled and, for axes with motor fault detection on, HLFB good.
+static bool motors_ready (void)
+{
+    uint_fast8_t idx = N_AXIS;
+
+    do {
+        idx--;
+        if(!cc_motor_enabled(idx) || (bit_istrue(settings.motor_fault_enable.mask, bit(idx)) && bit_isfalse(motor_ready.bits, bit(idx))))
+            return false;
+    } while(idx);
+
+    return true;
+}
+
+// A motor is ready when HLFB has been good for HLFB_SAMPLES after it was enabled, and has
+// faulted when it then goes bad, or the library drops the enable, for as long.
+// Not being ready is not a fault until motion has been held READY_TIMEOUT for it: the motor may
+// be homing on enable, or not connected.
+static void motors_poll (void)
+{
+    static uint8_t count[N_AXIS];
+    static uint32_t held = 0;
+
+    axes_signals_t faults = {0};
+    uint_fast8_t idx = N_AXIS;
+
+    held = wait_ready ? held + 1 : 0;
+
+    do {
+        idx--;
+
+        bool enabled = cc_motor_enabled(idx),
+             monitored = bit_istrue(settings.motor_fault_enable.mask, bit(idx)),
+             requested = bit_istrue(motor_request.bits, bit(idx)),
+             was_ready = bit_istrue(motor_ready.bits, bit(idx)),
+             good = enabled && (!monitored || cc_motor_hlfb(idx));
+
+        if(!requested || !monitored || good == was_ready)
+            count[idx] = 0;
+        else if(++count[idx] >= HLFB_SAMPLES) {
+            count[idx] = 0;
+            if(good)
+                motor_ready.bits |= bit(idx);
+            else
+                faults.bits |= bit(idx);
+        }
+
+        if(held >= READY_TIMEOUT && requested && !(enabled && (was_ready || !monitored)))
+            faults.bits |= bit(idx);
+
+    } while(idx);
+
+    if(faults.bits && IOInitDone) {
+
+        held = 0;
+
+        // The core stops motion and reads back the fault signal from within the callback.
+        motor_faults.bits = faults.bits;
+        hal.control.interrupt_callback(hal.control.get_state());
+        motor_faults.bits = 0;
+
+        // Dropping the enable lets the reset that has to follow clear the motor by enabling it again.
+        for(idx = 0; idx < N_AXIS; idx++) {
+            if(bit_istrue(faults.bits, bit(idx)))
+                motor_enable(idx, false);
+        }
+    }
+}
+
+static bool estop_input (void)
+{
+    return !cc_estop_closed() ^ settings.control_invert.e_stop;
+}
+
+// Blocked on another critical alarm the core would take the event for the reset that it waits for.
+// It still sees the signal, and stays blocked while it is active.
+static void estop_event (void)
+{
+    if(sys.driver_started && !(sys.blocking_event && state_get() == STATE_ALARM))
+        hal.control.interrupt_callback(hal.control.get_state());
+}
+
+// Steps stop in this sample, the motors hold and are then disabled, also when the circuit is
+// closed again before that. The core latches the alarm.
+static void estop_poll (void)
+{
+    bool active = estop_input();
+
+    if(active != estop) {
+        estop = active;
+        if(active) {
+            estop_hold = ESTOP_HOLD;
+            step_clock_stop();
+            wait_ready = false;
+            estop_event();
+        }
+    }
+
+    // The core may have lost the event to a reset in progress: it must not be left running.
+    if(estop_hold == 1 && !(state_get() & (STATE_ALARM|STATE_ESTOP)))
+        estop_event();
+
+    if(estop_hold && --estop_hold == 0) {
+        uint_fast8_t idx = N_AXIS;
+        do {
+            motor_enable(--idx, false);
+        } while(idx);
+    }
+}
+
+static void steps_output (void)
+{
+    uint_fast8_t idx = N_AXIS;
+
+    do {
+        idx--;
+        int32_t steps = step_clock_take(idx);
+        if(steps)
+            cc_motor_steps(idx, bit_istrue(settings.steppers.dir_invert.bits, bit(idx)) ? -steps : steps);
+    } while(idx);
+}
 
 // 5 kHz, from the TCC0 ISR just before the library refreshes the connectors.
 static void sample_handler (void)
@@ -57,12 +210,39 @@ static void sample_handler (void)
             delay.done = true;
     }
 
+    if(IOInitDone)
+        estop_poll();
+
+    motors_poll();
+
+    if(wait_ready && motors_ready())
+        wait_ready = false;
+
+    if(!wait_ready) {
+        uint32_t events = step_clock_sample(hal.stepper.interrupt_callback);
+        if(events > isr_events_max)
+            isr_events_max = events;
+    }
+    steps_output();
+
     SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
+
+    uint32_t cycles = DWT->CYCCNT - sample_cycles;
+    if(cycles > isr_cycles_max)
+        isr_cycles_max = cycles;
 }
 
 // Lowest priority: USB input, realtime commands and delay callbacks.
 void PendSV_Handler (void)
 {
+    // Pended at the end of the sample interrupt, so normally runs as soon as it returns. TCC0 counts at
+    // 500 kHz from the start of the sample: its count here is the whole interrupt plus any USB or GMAC work.
+    TCC0->CTRLBSET.reg = TCC_CTRLBSET_CMD_READSYNC;
+    while(TCC0->SYNCBUSY.bit.CTRLB || TCC0->SYNCBUSY.bit.COUNT);
+    uint32_t count = TCC0->COUNT.reg * 2;
+    if(count > sample_isr_max)
+        sample_isr_max = count;
+
     usb_stream_poll();
 
     if(delay.done) {
@@ -161,13 +341,82 @@ static uint_fast16_t value_set_atomic (volatile uint_fast16_t *ptr, uint_fast16_
     return prev;
 }
 
-/* Motion and I/O: placeholders, no outputs are driven yet */
+/* Stepper */
 
-static void stepper_wake_up (void) {}
-static void stepper_go_idle (bool clear_signals) {}
-static void stepper_enable (axes_signals_t enable, bool hold) {}
-static void stepper_cycles_per_tick (uint32_t cycles_per_tick) {}
-static void stepper_pulse_start (stepper_t *stepper) {}
+// Of the polarity settings only direction invert is used, the library drives the rest.
+static void stepper_enable (axes_signals_t enable, bool hold)
+{
+    uint_fast8_t idx = N_AXIS;
+
+    do {
+        idx--;
+        motor_enable(idx, bit_istrue(enable.bits, bit(idx)));
+    } while(idx);
+}
+
+static void stepper_wake_up (void)
+{
+    // Do not start if a fault was raised while preparing to.
+    if(estop || estop_hold || sys.rt_exec_alarm || (sys.rt_exec_state & EXEC_RESET))
+        return;
+
+    hal.stepper.enable((axes_signals_t){AXES_BITMASK}, false);
+    wait_ready = true;
+    step_clock_start(STEP_CLOCK_HZ / 500);
+}
+
+// Steps already counted into sys.position are still output, within a sample or two.
+static void stepper_go_idle (bool clear_signals)
+{
+    step_clock_stop();
+    wait_ready = false;
+}
+
+static void stepper_cycles_per_tick (uint32_t cycles_per_tick)
+{
+    step_clock_set_period(cycles_per_tick);
+}
+
+static void stepper_pulse_start (stepper_t *stepper)
+{
+    stepper->dir_changed.bits = 0;
+
+    if(stepper->step_out.bits)
+        step_clock_step(stepper->step_out.bits, stepper->dir_out.bits);
+}
+
+// $CCSTAT: step output diagnostics
+static status_code_t report_stats (sys_state_t state, char *args)
+{
+    uint_fast8_t idx;
+
+    hal.stream.write("[CCSTAT:ISR us=");
+    hal.stream.write(uitoa(isr_cycles_max / (F_CPU_HZ / 1000000UL)));
+    hal.stream.write("|SAMPLE us=");
+    hal.stream.write(uitoa(sample_isr_max));
+    hal.stream.write("|EV=");
+    hal.stream.write(uitoa(isr_events_max));
+    hal.stream.write("|OVR=");
+    hal.stream.write(uitoa(step_clock_overruns()));
+    for(idx = 0; idx < N_AXIS; idx++) {
+        int32_t position = cc_motor_position(idx);
+        hal.stream.write("|M");
+        hal.stream.write(uitoa(idx));
+        hal.stream.write(position < 0 ? "=-" : "=");
+        hal.stream.write(uitoa((uint32_t)(position < 0 ? -position : position)));
+        hal.stream.write(cc_motor_carry(idx) ? ",carry" : "");
+        hal.stream.write(cc_motor_enabled(idx) ? ",E" : ",-");
+        hal.stream.write(cc_motor_hlfb(idx) ? "H," : "-,");
+        hal.stream.write(uitoa(cc_motor_reversal_waits(idx)));
+    }
+    hal.stream.write(estop ? "|ESTOP" : "");
+    hal.stream.write("]" ASCII_EOL);
+    isr_cycles_max = isr_events_max = sample_isr_max = 0;
+
+    return Status_OK;
+}
+
+/* I/O: placeholders, no inputs or outputs other than the motors are handled yet */
 
 static void limits_enable (bool on, axes_signals_t homing_cycle) {}
 
@@ -178,7 +427,7 @@ static limit_signals_t limits_get_state (void)
 
 static control_signals_t control_get_state (void)
 {
-    return (control_signals_t){0};
+    return (control_signals_t){ .e_stop = estop || estop_hold, .motor_fault = motor_faults.bits != 0 };
 }
 
 static void coolantSetState (coolant_state_t mode) {}
@@ -196,6 +445,11 @@ static void settings_changed (settings_t *settings, settings_changed_flags_t cha
 
 static bool driver_setup (settings_t *settings)
 {
+    cc_motors_init(N_AXIS);
+    cc_estop_init();
+    driver_delay_ms(10, NULL); // Let the input settle: the core checks the E-stop when it starts.
+    estop = !cc_estop_closed() ^ settings->control_invert.e_stop;
+
     IOInitDone = settings->version.id == 23;
 
     grbl.on_settings_changed(settings, (settings_changed_flags_t){0});
@@ -218,8 +472,10 @@ bool driver_init (void)
     hal.board_url = BOARD_URL;
     hal.driver_setup = driver_setup;
     hal.f_mcu = F_CPU_HZ / 1000000UL;
-    hal.f_step_timer = F_CPU_HZ;
+    hal.f_step_timer = STEP_CLOCK_HZ;
     hal.rx_buffer_size = RX_BUFFER_SIZE;
+    hal.max_step_rate = STEP_CLOCK_MAX_RATE;
+    hal.step_us_min = 1.0f;
     hal.delay_ms = driver_delay_ms;
     hal.get_elapsed_ticks = get_elapsed_ticks;
     hal.get_micros = get_micros;
@@ -239,6 +495,9 @@ bool driver_init (void)
     hal.coolant.set_state = coolantSetState;
     hal.coolant.get_state = coolantGetState;
     hal.coolant_cap.value = 0;
+    hal.signals_cap.e_stop = On;
+    hal.signals_cap.motor_fault = On;
+    hal.motor_fault_cap.a.mask = AXES_BITMASK;
 
     hal.irq_enable = irq_enable;
     hal.irq_disable = irq_disable;
@@ -248,6 +507,15 @@ bool driver_init (void)
 
     // Required by the core self-test. The library keeps direction changes clear of step pulses.
     hal.driver_cap.step_pulse_delay = On;
+
+    static const sys_command_t command_list[] = {
+        { "CCSTAT", report_stats, { .noargs = On }, { .str = "output step diagnostics, reset maximums" } }
+    };
+    static sys_commands_t commands = {
+        .n_commands = sizeof(command_list) / sizeof(sys_command_t),
+        .commands = command_list
+    };
+    system_register_commands(&commands);
 
     nvs_flash_init();
 

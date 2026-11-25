@@ -23,6 +23,8 @@
 #include "clearcore_shim.h"
 #include "grbl/protocol.h"
 
+#define TX_ABORT_CYCLES (120000UL * 5) // 5 ms
+
 static stream_rx_buffer_t rxbuf = {0};
 static on_execute_realtime_ptr on_execute_realtime;
 static enqueue_realtime_command_ptr enqueue_realtime_command = protocol_enqueue_realtime_command;
@@ -96,14 +98,25 @@ static void rx_cancel (void)
     rx_unlock(lock);
 }
 
+// When a reset is pending output is abandoned rather than waited for, but not before the buffer
+// has had time to drain: the alarm message of the event causing the reset has to get out.
 static bool tx (uint8_t c)
 {
+    static bool aborting = false; // Kept between calls: one wait per pending reset.
+    static uint32_t start = 0;
+
     while(cc_usb_connected()) {
         if(cc_usb_tx_free()) {
             cc_usb_putc(c);
+            aborting = false;
             return true;
         }
-        if(!hal.stream_blocking_callback())
+        if(hal.stream_blocking_callback())
+            aborting = false;
+        else if(!aborting) {
+            aborting = true;
+            start = DWT->CYCCNT;
+        } else if(DWT->CYCCNT - start > TX_ABORT_CYCLES)
             return false;
     }
 

@@ -47,6 +47,70 @@ void cc_sample_callback_set (void (*callback)(void))
     SysMgr.SampleCallbackSet(callback);
 }
 
+#define ESTOP_CONNECTOR ConnectorA9
+
+static MotorDriver *const motors[] = { &ConnectorM0, &ConnectorM1, &ConnectorM2, &ConnectorM3 };
+
+void cc_motors_init (uint32_t n)
+{
+    MotorMgr.MotorModeSet(MotorManager::MOTOR_M0M1, Connector::CPM_MODE_STEP_AND_DIR);
+    if(n > 2)
+        MotorMgr.MotorModeSet(MotorManager::MOTOR_M2M3, Connector::CPM_MODE_STEP_AND_DIR);
+
+    for(uint32_t i = 0; i < n; i++) {
+        // Also follows a static (Servo On) HLFB signal when there is no PWM.
+        motors[i]->HlfbMode(MotorDriver::HLFB_MODE_HAS_BIPOLAR_PWM);
+        motors[i]->HlfbCarrier(MotorDriver::HLFB_CARRIER_482_HZ);
+        motors[i]->ExternalStepMode(true);
+    }
+}
+
+void cc_motor_enable (uint32_t motor, bool on)
+{
+    if(motors[motor]->EnableRequest() != on)
+        motors[motor]->EnableRequest(on);
+}
+
+bool cc_motor_enabled (uint32_t motor)
+{
+    return motors[motor]->StatusReg().bit.Enabled;
+}
+
+bool cc_motor_hlfb (uint32_t motor)
+{
+    return motors[motor]->HlfbState() != MotorDriver::HLFB_DEASSERTED;
+}
+
+void cc_motor_steps (uint32_t motor, int32_t steps)
+{
+    motors[motor]->SetExternalSteps(steps);
+}
+
+int32_t cc_motor_position (uint32_t motor)
+{
+    return motors[motor]->PositionRefCommanded();
+}
+
+int32_t cc_motor_carry (uint32_t motor)
+{
+    return motors[motor]->ExternalStepsCarry();
+}
+
+uint32_t cc_motor_reversal_waits (uint32_t motor)
+{
+    return motors[motor]->ReversalWaits();
+}
+
+void cc_estop_init (void)
+{
+    ESTOP_CONNECTOR.Mode(Connector::INPUT_DIGITAL);
+}
+
+bool cc_estop_closed (void)
+{
+    return ESTOP_CONNECTOR.State();
+}
+
 void cc_usb_open (void)
 {
     UsbMgr.PortOpen();

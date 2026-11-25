@@ -30,11 +30,14 @@ clearcore_image(blink)
 
 # grblHAL
 include(grbl/CMakeLists.txt)
-add_executable(grblHAL src/main.c src/driver.c src/usb_stream.c src/nvs_flash.c src/clearcore_shim.cpp)
+add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c src/nvs_flash.c src/clearcore_shim.cpp)
+# AMASS is pointless when steps are output per sample. Idle lock 255: keep servos enabled.
+# Pulse width is set by the library; the core only uses the setting to limit the step rate.
+target_compile_definitions(grblHAL PRIVATE MAX_AMASS_LEVEL=1 DEFAULT_STEPPER_IDLE_LOCK_TIME=255 DEFAULT_STEP_PULSE_MICROSECONDS=1.0f)
 target_include_directories(grblHAL PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(grblHAL PRIVATE grbl)
 clearcore_image(grblHAL)
-set_source_files_properties(grbl/stepper.c src/driver.c src/usb_stream.c src/clearcore_shim.cpp
+set_source_files_properties(grbl/stepper.c src/driver.c src/step_clock.c src/usb_stream.c src/clearcore_shim.cpp
   PROPERTIES COMPILE_OPTIONS -O2)
 # UsbManager.h needs the library's internal USB headers; keep them away from the C sources.
 set_source_files_properties(src/clearcore_shim.cpp PROPERTIES INCLUDE_DIRECTORIES

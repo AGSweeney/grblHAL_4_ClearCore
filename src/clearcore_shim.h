@@ -23,6 +23,18 @@ extern "C" {
 
 void cc_sample_callback_set (void (*callback)(void)); // Called from the TCC0 ISR.
 
+void cc_motors_init (uint32_t n);                     // M0.. in step and direction, external step mode.
+void cc_motor_enable (uint32_t motor, bool on);
+bool cc_motor_enabled (uint32_t motor);               // True 250 ms after enabling.
+bool cc_motor_hlfb (uint32_t motor);                  // HLFB asserted, or PWM present.
+void cc_motor_steps (uint32_t motor, int32_t steps);  // Sample callback only, once per sample.
+int32_t cc_motor_position (uint32_t motor);           // Steps sent.
+int32_t cc_motor_carry (uint32_t motor);              // Steps requested but not sent yet.
+uint32_t cc_motor_reversal_waits (uint32_t motor);
+
+void cc_estop_init (void);
+bool cc_estop_closed (void);                          // Filtered, 600 us. True: circuit closed.
+
 void cc_usb_open (void);
 bool cc_usb_connected (void);
 int32_t cc_usb_getc (void);                           // -1 when empty. One context at a time.
