@@ -21,8 +21,13 @@ function(clearcore_image target)
     -Wl,--gc-sections -Wl,-Map=$<TARGET_FILE:${target}>.map -Wl,--print-memory-usage)
   set_target_properties(${target} PROPERTIES SUFFIX .elf LINK_DEPENDS ${ld})
   add_custom_command(TARGET ${target} POST_BUILD
-    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${target}> $<TARGET_FILE_DIR:${target}>/${target}.bin
+    COMMAND ${CMAKE_OBJCOPY} -O binary --gap-fill 0xff $<TARGET_FILE:${target}> $<TARGET_FILE_DIR:${target}>/${target}.bin
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:${target}>)
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_FOUND)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/make_uf2.py $<TARGET_FILE_DIR:${target}>/${target}.bin $<TARGET_FILE_DIR:${target}>/${target}.uf2)
+  endif()
 endfunction()
 
 add_executable(blink examples/blink/main.cpp)
@@ -33,10 +38,17 @@ include(grbl/CMakeLists.txt)
 add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c src/nvs_flash.c src/clearcore_shim.cpp)
 # AMASS is pointless when steps are output per sample. Idle lock 255: keep servos enabled.
 # Pulse width is set by the library; the core only uses the setting to limit the step rate.
-target_compile_definitions(grblHAL PRIVATE MAX_AMASS_LEVEL=1 DEFAULT_STEPPER_IDLE_LOCK_TIME=255 DEFAULT_STEP_PULSE_MICROSECONDS=1.0f)
+target_compile_definitions(grblHAL PRIVATE "ISR_CODE=__attribute__((section(\".text.isr\")))" MAX_AMASS_LEVEL=1 DEFAULT_STEPPER_IDLE_LOCK_TIME=255 DEFAULT_STEP_PULSE_MICROSECONDS=1.0f)
 target_include_directories(grblHAL PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(grblHAL PRIVATE grbl)
 clearcore_image(grblHAL)
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  string(REPLACE "objcopy" "objdump" OBJDUMP "${CMAKE_OBJCOPY}")
+  add_custom_command(TARGET grblHAL POST_BUILD
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_banks.py $<TARGET_FILE:grblHAL> ${OBJDUMP}
+    COMMENT "Checking that interrupt code is in the lower flash bank")
+endif()
 set_source_files_properties(grbl/stepper.c src/driver.c src/step_clock.c src/usb_stream.c src/clearcore_shim.cpp
   PROPERTIES COMPILE_OPTIONS -O2)
 # UsbManager.h needs the library's internal USB headers; keep them away from the C sources.

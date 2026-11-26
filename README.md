@@ -19,22 +19,24 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | grblHAL core (build 20261123, HAL 10) | Runs |
 | USB serial (CDC) | Works, flow control and realtime commands tested |
 | Settings | Stored in flash, kept over power cycle and reflash |
-| Step output, M0-M2 (X, Y, Z) | Works, up to 200 kHz per axis |
+| Step output, M0-M2 (X, Y, Z) | Works, up to 200 kHz per axis (see the step rate limit below) |
 | Motor enable, HLFB readiness and fault (`$744`) | Works, tested with ClearPath-SD |
 | E-stop input, A-9 | Works, tested idle and in motion |
 | Limits, homing, probe, control inputs | Not yet |
 | Spindle, coolant, auxiliary I/O | Not yet |
 | Ethernet (Telnet, WebSocket) | Not yet |
-| 4th axis (M3) | Compiles with `N_AXIS 4` but does not fit the flash layout yet, see Building |
+| 4th axis (M3) | Builds with `N_AXIS 4`, untested |
 
-What has been checked on hardware, so far with two uncoupled ClearPath-SD motors on M0 and
-M1, 6400 steps/rev:
+What has been checked on hardware, with two ClearPath-SD motors on M0 and M1 (uncoupled, 5:1
+gearboxes, 3200 steps/rev):
 
 - grblHAL position agrees exactly with the steps the library sent: single, coordinated and
-  arc moves, 300 random moves, 400 one-step reversals, feed holds and jog cancels. A
-  reset during motion loses at most one step per axis, which the core flags as position lost.
-- Motors turned the commanded distance, by eye.
-- 200 kHz on one axis with a sample interrupt of 146 us out of 200 us.
+  arc moves, random moves, one-step reversals, feed holds and jog cancels. A reset during
+  motion loses at most one step per axis, which the core flags as position lost.
+- Motors turned the commanded distance, by eye at the gearbox output.
+- X and Y together at 2000 rpm and 100 rev/s^2, then 17 minutes of random lines, circles and
+  feed holds, with exact step counts, no missed samples and no upper flash bank access from
+  interrupts, while flash was being erased and written every second.
 
 Not measured: step pulse width and timing at the connector (no oscilloscope yet), and the
 step count received by the motor (MSP).
@@ -52,10 +54,13 @@ Consequences:
 
 - Motion, and the reaction to inputs, is quantized to 200 us. The reported position leads
   the motor by one to two samples, three on a reversal.
-- The step rate is limited by processor time: about 2 us per step event, on top of about
-  70 us of library work per sample. The limit is 200 kHz per axis (1875 rpm at 6400
-  steps/rev); several axes at that rate together have not been measured. Use a lower motor
-  resolution when the speed is not needed.
+- The step rate is limited by processor time. The library's sample interrupt takes about
+  60 us of every 200 us when idle, and each step event adds about 1 to 2 us. Measured worst
+  case: 132 us, with X and Y at 106 kHz each (2000 rpm at 3200 steps/rev) and flash being
+  written every second, which slows all code; grblHAL itself only writes settings when idle.
+  An interrupt that runs past the next sample can make the library output uncommanded step
+  pulses, so keep a margin: choose the motor resolution so that the rates needed stay well
+  below the 200 kHz per axis limit, and check `$CCSTAT` (`LIB us`, `GAP us`, `MISS`).
 - `$0` (step pulse time) only limits the step rate: the core requires pulse + 2 us to fit
   the step period. Set it to 1.
 
@@ -80,8 +85,13 @@ Consequences:
   are then disabled. Closing the circuit is not enough to continue: send a reset, then `$X`.
 - Only direction invert (`$3`) of the polarity settings is used; the library handles the
   step and enable signals.
-- `$CCSTAT` reports the longest handler and sample interrupt time and step events since
-  the last call, step overruns, and per motor the steps sent, enable (`E`) and HLFB (`H`).
+- `$CCSTAT` reports, since the last call: the driver's step handler time (`ISR us`), the
+  library's sample interrupt time (`LIB us`), the longest interval between sample interrupts
+  (`GAP us`, 200 when none was late) and the step events in one sample (`EV`); and since
+  power-up: missed samples (`MISS`), step overruns (`OVR`) and interrupt accesses to the
+  upper flash bank (`BANK`). Then per motor: steps sent, enable (`E`) and HLFB (`H`).
+- `$CCPTR` lists the `hal` and `grbl` function pointers that point into the upper flash bank:
+  none of them may be called from an interrupt.
 
 ## Building
 
@@ -103,20 +113,36 @@ This builds `build/clearcore/grblHAL.bin`, linked to run after the ClearCore USB
 at 0x4000, and `blink.bin`, a toolchain check that drives no outputs. Machine options go in
 `my_machine.h`.
 
-Flash layout: the program must fit in the lower flash bank (below 0x40000), so that the
-interrupts keep running while settings are written to the top 8 KB block (0x7E000) in the
-upper bank. The linker stops the build if it does not fit. Little space is left: moving
-code that does not run in interrupts to the upper bank is the next task.
+Each build also writes `grblHAL.uf2` (same format as Teknic's `uf2-builder`) for local use: see Licence for why no images are published.
+
+Flash layout: settings are kept in the top 8 KB block (0x7E000) of the upper flash bank. While
+flash is erased or written, code and constants in that bank cannot be read, so everything that
+runs in interrupts is placed in the lower bank (vectors, the library, the grblHAL functions
+marked `ISR_CODE` and the driver), and foreground-only code (G-code parser, settings, reports,
+lwIP, printf) in the upper bank, below a scratch block at 0x7C000. Two checks keep it that way:
+
+- `tools/check_banks.py` runs after every build and fails it if a function reachable from an
+  interrupt by a direct call, or a constant it loads, is in the upper bank.
+- At run time the MPU blocks the upper bank while the flash is busy, and counts (`$CCSTAT`
+  `BANK=`) any interrupt that accesses it; the access then proceeds and waits as it would have.
+  `$CCBANK=<s>` erases and writes the scratch block every second for s seconds, to check this
+  during motion. `$CCBANK=P10` also makes the sample interrupt read the upper bank, which must
+  be counted: a test of the check itself.
 
 ## Flashing and testing
 
 ```
-pwsh tools/flash.ps1                 # flash over USB, settings are kept
+pwsh tools/flash.ps1                 # flash over USB with bossac, settings are kept
 pwsh tools/flash.ps1 -Erase          # erase first (settings will normally be lost too)
 pwsh tests/host/run.ps1              # PC tests of the step clock (Visual Studio C compiler)
 python tools/smoke_test.py COM3      # USB, settings and streaming; commands no motion
 python tools/motion_test.py COM3 --i-have-checked-the-bench
+python tools/servo_test.py COM3 --steps-per-rev 3200 --rpm 2000 --accel 100 --bank-test --i-have-checked-the-bench
 ```
+
+`servo_test.py` moves X and Y: a resolution check, speed steps up to `--rpm`, then random lines,
+circles and feed holds, checking step counts, HLFB, overruns and the sample interrupt time
+throughout. It leaves its settings in place, as a starting point.
 
 `motion_test.py` moves all axes at up to 200 kHz to compare positions and step counts. It
 refuses to run while a motor reports HLFB unless `--with-motors` is given: only use that
@@ -133,7 +159,7 @@ pyserial.
 | `cmake/` | Toolchain file and the library and lwIP build |
 | `grbl/`, `networking/` | grblHAL core and networking plugin (submodules, unmodified) |
 | `lib/EnhancedClearCore/` | Enhanced ClearCore Library and lwIP (submodule, unmodified) |
-| `tests/host/`, `tools/` | PC tests, flashing and hardware test scripts |
+| `tests/host/`, `tools/` | PC tests; flashing, UF2, bank check and hardware test scripts |
 | `examples/blink/` | Toolchain check |
 
 ## Licence

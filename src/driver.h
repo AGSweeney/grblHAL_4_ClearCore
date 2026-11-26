@@ -28,3 +28,5 @@ const io_stream_t *usb_stream_init (void);
 void usb_stream_poll (void);
 
 bool nvs_flash_init (void);
+bool nvs_flash_scratch_test (void);
+uint32_t nvs_flash_bank_faults (uint32_t *last_pc);

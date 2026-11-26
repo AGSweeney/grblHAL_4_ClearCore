@@ -25,9 +25,12 @@
  */
 MEMORY
 {
-  /* 16 KB bootloader below; top 8 KB erase block (0x7E000) reserved for grblHAL settings */
-  FLASH (rx) : ORIGIN = 0x00004000, LENGTH = 0x7E000-0x4000
-  RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 0x30000
+  /* 16 KB bootloader below. Lower bank: vectors and everything interrupts may run or read.
+     Upper bank: code that only runs in the foreground, a scratch block for testing and the
+     grblHAL settings block. Flash writes go to the upper bank while interrupts run from the lower. */
+  FLASH    (rx)  : ORIGIN = 0x00004000, LENGTH = 0x40000-0x4000
+  FLASH_HI (rx)  : ORIGIN = 0x00040000, LENGTH = 0x7C000-0x40000
+  RAM      (rwx) : ORIGIN = 0x20000000, LENGTH = 0x30000
 }
 
 /* Linker script to place sections and symbol values. Should be used together
@@ -62,6 +65,7 @@ MEMORY
  */
 __nvs_start__ = 0x7E000;
 __nvs_size__ = 0x2000;
+__scratch_start__ = 0x7C000; /* $CCBANK test */
 
 ENTRY(Reset_Handler)
 EXTERN(exception_table)
@@ -76,7 +80,24 @@ SECTIONS
 
 		. = ALIGN(0x4000);
 		KEEP(*(.vectors))
-		*(.text*)
+		/* Interrupt context code in foreground-only files: grblHAL ISR_CODE, and callees found
+		   by tools/check_banks.py. grbllib.c stays in this bank as a whole: it holds the core's
+		   default hooks, called through pointers (stepperEnable wraps hal.stepper.enable). */
+		*(.text.isr .text.isr.*)
+		*(.text.gc_spindle_get .text.report_get_rt_flags_all .text.report_add_realtime)
+		*(EXCLUDE_FILE(*grbl/gcode.c.obj *grbl/settings.c.obj *grbl/report.c.obj *grbl/ngc_params.c.obj *grbl/ngc_expr.c.obj
+		*grbl/ngc_flowctrl.c.obj *grbl/messages.c.obj *grbl/errors.c.obj *grbl/alarms.c.obj *grbl/crossbar.c.obj
+		*grbl/kinematics/*.obj *grbl/vfs.c.obj *grbl/fs_embedded.c.obj *grbl/fs_ram.c.obj *grbl/fs_device.c.obj
+		*grbl/stream_file.c.obj *grbl/stream_json.c.obj *grbl/stream_passthru.c.obj *grbl/regex.c.obj *grbl/utf8.c.obj
+		*grbl/tool_change.c.obj *grbl/sleep.c.obj *grbl/strutils.c.obj *grbl/modbus.c.obj *grbl/modbus_rtu.c.obj
+		*grbl/canbus.c.obj *grbl/encoders.c.obj *grbl/pid.c.obj *grbl/my_plugin.c.obj *grbl/nvs_buffer.c.obj
+		*grbl/planner.c.obj *grbl/stepper2.c.obj
+		*libclearcore.a:CoordinatedMotionController.cpp.obj *libclearcore.a:ArcInterpolator.cpp.obj
+		*libclearcore.a:LinearInterpolator.cpp.obj *libclearcore.a:TrigLUT.cpp.obj *libclearcore.a:UnitConverter.cpp.obj
+		*libclearcore.a:NvmManager.cpp.obj *libclearcore.a:EthernetTcp.cpp.obj *libclearcore.a:EthernetTcpClient.cpp.obj
+		*libclearcore.a:EthernetTcpServer.cpp.obj *libclearcore.a:EthernetUdp.cpp.obj *libclearcore.a:EthernetUtils.cpp.obj
+		*liblwip.a:* *libm.a:* *libstdc++.a:* *libc.a:libc_a-*printf*.o *libc.a:libc_a-dtoa.o *libc.a:libc_a-mprec.o
+		*libc.a:libc_a-strtod.o *libc.a:libc_a-locale.o *libc.a:libc_a-*scanf*.o) .text*)
 
 		KEEP(*(.init))
 		KEEP(*(.fini))
@@ -116,10 +137,28 @@ SECTIONS
 		KEEP(*(.fini_array))
 		PROVIDE_HIDDEN (__fini_array_end = .);
 
-		*(.rodata*)
-
-		KEEP(*(.eh_frame*))
+		*(EXCLUDE_FILE(*grbl/gcode.c.obj *grbl/settings.c.obj *grbl/report.c.obj *grbl/ngc_params.c.obj *grbl/ngc_expr.c.obj
+		*grbl/ngc_flowctrl.c.obj *grbl/messages.c.obj *grbl/errors.c.obj *grbl/alarms.c.obj *grbl/crossbar.c.obj
+		*grbl/kinematics/*.obj *grbl/vfs.c.obj *grbl/fs_embedded.c.obj *grbl/fs_ram.c.obj *grbl/fs_device.c.obj
+		*grbl/stream_file.c.obj *grbl/stream_json.c.obj *grbl/stream_passthru.c.obj *grbl/regex.c.obj *grbl/utf8.c.obj
+		*grbl/tool_change.c.obj *grbl/sleep.c.obj *grbl/strutils.c.obj *grbl/modbus.c.obj *grbl/modbus_rtu.c.obj
+		*grbl/canbus.c.obj *grbl/encoders.c.obj *grbl/pid.c.obj *grbl/my_plugin.c.obj *grbl/nvs_buffer.c.obj
+		*grbl/planner.c.obj *grbl/stepper2.c.obj
+		*libclearcore.a:CoordinatedMotionController.cpp.obj *libclearcore.a:ArcInterpolator.cpp.obj
+		*libclearcore.a:LinearInterpolator.cpp.obj *libclearcore.a:TrigLUT.cpp.obj *libclearcore.a:UnitConverter.cpp.obj
+		*libclearcore.a:NvmManager.cpp.obj *libclearcore.a:EthernetTcp.cpp.obj *libclearcore.a:EthernetTcpClient.cpp.obj
+		*libclearcore.a:EthernetTcpServer.cpp.obj *libclearcore.a:EthernetUdp.cpp.obj *libclearcore.a:EthernetUtils.cpp.obj
+		*liblwip.a:* *libm.a:* *libstdc++.a:* *libc.a:libc_a-*printf*.o *libc.a:libc_a-dtoa.o *libc.a:libc_a-mprec.o
+		*libc.a:libc_a-strtod.o *libc.a:libc_a-locale.o *libc.a:libc_a-*scanf*.o) .rodata*)
 	} > FLASH
+
+	/* Foreground only: may stall while settings are written */
+	.text_hi :
+	{
+		*(.text*)
+		*(.rodata*)
+		KEEP(*(.eh_frame*))
+	} > FLASH_HI
 
 	.ARM.extab :
 	{
@@ -220,5 +259,5 @@ SECTIONS
 	ASSERT(__StackLimit >= __HeapLimit, "region RAM overflowed with stack")
 
 	/* Settings are erased in the upper bank while interrupts run from the lower one */
-	ASSERT(__etext + SIZEOF(.data) <= 0x40000, "program must fit in the lower flash bank")
+	ASSERT(__etext + SIZEOF(.data) <= 0x40000, "interrupt code must fit in the lower flash bank")
 }

@@ -111,6 +111,15 @@ bool cc_estop_closed (void)
     return ESTOP_CONNECTOR.State();
 }
 
+uint32_t cc_sample_isr_max_cycles (void)
+{
+    uint32_t min, max;
+
+    TimingMgr.GetIsrLoading(min, max);
+
+    return max;
+}
+
 void cc_usb_open (void)
 {
     UsbMgr.PortOpen();

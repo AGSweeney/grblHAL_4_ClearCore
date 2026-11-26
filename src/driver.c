@@ -48,8 +48,11 @@ static volatile bool wait_ready = false; // Hold the step clock until the motors
 static volatile axes_signals_t motor_request = {0}, motor_ready = {0};
 static volatile axes_signals_t motor_faults = {0};
 static volatile bool estop = true;
+static volatile uint32_t bank_probe = 0; // Samples left in which to read the upper bank, as a test of the check.
 static volatile uint32_t estop_hold = 0; // Samples until the motors are disabled, 0 when done.
 static volatile uint32_t isr_cycles_max = 0, isr_events_max = 0, sample_isr_max = 0;
+// Interval between sample interrupts: one over 1.5 sample periods means a sample was missed.
+static volatile uint32_t sample_interval_max = 0, samples_missed = 0;
 
 // Foreground or interrupt context.
 static void motor_enable (uint_fast8_t idx, bool on)
@@ -200,8 +203,21 @@ static void sample_handler (void)
 {
     static uint32_t prescale = SAMPLES_PER_MS;
 
-    sample_cycles = DWT->CYCCNT;
+    uint32_t now = DWT->CYCCNT, interval = now - sample_cycles;
+
+    if(samples) {
+        if(interval > sample_interval_max)
+            sample_interval_max = interval;
+        if(interval > F_CPU_HZ / CC_SAMPLE_HZ * 3 / 2)
+            samples_missed++;
+    }
+    sample_cycles = now;
     samples++;
+
+    if(bank_probe) {
+        bank_probe--;
+        (void)*(volatile const uint32_t *)0x40000;
+    }
 
     if(--prescale == 0) {
         prescale = SAMPLES_PER_MS;
@@ -385,6 +401,75 @@ static void stepper_pulse_start (stepper_t *stepper)
         step_clock_step(stepper->step_out.bits, stepper->dir_out.bits);
 }
 
+// $CCBANK=<s>: erase and write the scratch block about once a second for s seconds (default 600),
+// to check under load that interrupts do not use the upper flash bank. $CCBANK=0 stops it.
+// $CCBANK=P<s> also reads the upper bank from the sample interrupt for 10 s: the check must count it.
+static uint32_t bank_test_left = 0, bank_test_errors = 0;
+
+static void bank_test (void *data)
+{
+    static uint32_t ms = 0;
+
+    if(bank_test_left && ++ms >= 1000) {
+        ms = 0;
+        bank_test_left--;
+        if(!nvs_flash_scratch_test())
+            bank_test_errors++;
+        if(bank_test_left == 0)
+            task_delete_systick(bank_test, NULL);
+    }
+}
+
+static status_code_t bank_test_start (sys_state_t state, char *args)
+{
+    uint32_t s = 600;
+
+    if(args && (*args == 'P' || *args == 'p')) { // $CCBANK=P: also read the upper bank from the sample interrupt
+        bank_probe = 10 * CC_SAMPLE_HZ;
+        args++;
+    }
+    if(args && *args) {
+        float v;
+        uint_fast8_t i = 0;
+        if(!read_float(args, &i, &v) || v < 0.0f)
+            return Status_BadNumberFormat;
+        s = (uint32_t)v;
+    }
+    if(bank_test_left == 0 && s)
+        task_add_systick(bank_test, NULL);
+    bank_test_left = s;
+    bank_test_errors = 0;
+
+    return Status_OK;
+}
+
+// $CCPTR: function pointers in hal and grbl that point into the upper flash bank. Any of them
+// that interrupts call must be in the lower bank (see tools/check_banks.py).
+static status_code_t report_upper_pointers (sys_state_t state, char *args)
+{
+    static const struct { const char *name; const uint32_t *p; uint32_t n; } areas[] = {
+        { "hal", (const uint32_t *)&hal, sizeof(hal) / 4 },
+        { "grbl", (const uint32_t *)&grbl, sizeof(grbl) / 4 }
+    };
+
+    for(uint_fast8_t a = 0; a < sizeof(areas) / sizeof(areas[0]); a++) {
+        for(uint32_t i = 0; i < areas[a].n; i++) {
+            uint32_t v = areas[a].p[i];
+            if((v & 1) && v >= 0x40000 && v < 0x80000) {
+                hal.stream.write("[CCPTR:");
+                hal.stream.write(areas[a].name);
+                hal.stream.write("+");
+                hal.stream.write(uitoa(i * 4));
+                hal.stream.write("=");
+                hal.stream.write(uitoa(v & ~1UL));
+                hal.stream.write("]" ASCII_EOL);
+            }
+        }
+    }
+
+    return Status_OK;
+}
+
 // $CCSTAT: step output diagnostics
 static status_code_t report_stats (sys_state_t state, char *args)
 {
@@ -394,6 +479,12 @@ static status_code_t report_stats (sys_state_t state, char *args)
     hal.stream.write(uitoa(isr_cycles_max / (F_CPU_HZ / 1000000UL)));
     hal.stream.write("|SAMPLE us=");
     hal.stream.write(uitoa(sample_isr_max));
+    hal.stream.write("|LIB us=");
+    hal.stream.write(uitoa(cc_sample_isr_max_cycles() / (F_CPU_HZ / 1000000UL)));
+    hal.stream.write("|GAP us=");
+    hal.stream.write(uitoa(sample_interval_max / (F_CPU_HZ / 1000000UL)));
+    hal.stream.write("|MISS=");
+    hal.stream.write(uitoa(samples_missed));
     hal.stream.write("|EV=");
     hal.stream.write(uitoa(isr_events_max));
     hal.stream.write("|OVR=");
@@ -409,9 +500,22 @@ static status_code_t report_stats (sys_state_t state, char *args)
         hal.stream.write(cc_motor_hlfb(idx) ? "H," : "-,");
         hal.stream.write(uitoa(cc_motor_reversal_waits(idx)));
     }
+    uint32_t pc, faults = nvs_flash_bank_faults(&pc);
+    hal.stream.write("|BANK=");
+    hal.stream.write(uitoa(faults));
+    if(faults) {
+        static const char hex[] = "0123456789abcdef";
+        char s[9];
+        for(int i = 0; i < 8; i++)
+            s[i] = hex[(pc >> (28 - 4 * i)) & 0xF];
+        s[8] = '\0';
+        hal.stream.write("@");
+        hal.stream.write(s);
+    }
+    hal.stream.write(bank_test_left ? "|BANKTEST" : "");
     hal.stream.write(estop ? "|ESTOP" : "");
     hal.stream.write("]" ASCII_EOL);
-    isr_cycles_max = isr_events_max = sample_isr_max = 0;
+    isr_cycles_max = isr_events_max = sample_isr_max = sample_interval_max = 0;
 
     return Status_OK;
 }
@@ -509,7 +613,9 @@ bool driver_init (void)
     hal.driver_cap.step_pulse_delay = On;
 
     static const sys_command_t command_list[] = {
-        { "CCSTAT", report_stats, { .noargs = On }, { .str = "output step diagnostics, reset maximums" } }
+        { "CCSTAT", report_stats, { .noargs = On }, { .str = "output step diagnostics, reset maximums" } },
+        { "CCPTR", report_upper_pointers, { .noargs = On }, { .str = "list hal and grbl function pointers into the upper flash bank" } },
+        { "CCBANK", bank_test_start, { .allow_blocking = On }, { .str = "$CCBANK=<s> - test flash bank separation for s seconds" } }
     };
     static sys_commands_t commands = {
         .n_commands = sizeof(command_list) / sizeof(sys_command_t),

@@ -35,6 +35,8 @@ uint32_t cc_motor_reversal_waits (uint32_t motor);
 void cc_estop_init (void);
 bool cc_estop_closed (void);                          // Filtered, 600 us. True: circuit closed.
 
+uint32_t cc_sample_isr_max_cycles (void);             // Longest sample interrupt since the last call.
+
 void cc_usb_open (void);
 bool cc_usb_connected (void);
 int32_t cc_usb_getc (void);                           // -1 when empty. One context at a time.
