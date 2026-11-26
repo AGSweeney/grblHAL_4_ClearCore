@@ -22,7 +22,7 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | Step output, M0-M2 (X, Y, Z) | Works, up to 200 kHz per axis (see the step rate limit below) |
 | Motor enable, HLFB readiness and fault (`$744`) | Works, tested with ClearPath-SD |
 | E-stop input, A-9 | Works, tested idle and in motion |
-| Limits, homing, probe, feed hold, cycle start | Tested: homing on X (`$HX`, DI-6) and on Y (`$H` with Y in the first homing cycle, DI-7) with a normally-closed proximity sensor (`$5` inverted), A limit (IO-5); the other inputs use the same code path, not individually tested |
+| Limits, homing, probe, feed hold, cycle start | Tested: homing on X (`$HX`, DI-6) and on Y (`$H` with Y in the first homing cycle, DI-7) with a normally-closed proximity sensor (`$5` inverted); probe (A-10, G38.2) with the same sensor (`$6` inverted), repeatability not measured; A limit (IO-5). Feed hold and cycle start inputs use the same code path, not individually tested |
 | Spindle (4-20 mA speed, enable, direction), coolant | Tested: IO-1 to IO-4 follow M3/M4/M5/M7/M8/M9 (LEDs), IO-0 current follows the speed (mA meter) |
 | CCIO-8 expansion (aux I/O, M62-M66) | Tested with one board: inputs, outputs, link loss and recovery |
 | Ethernet: Telnet, WebSocket | Works with DHCP, tested with gSender during motion |
