@@ -22,7 +22,7 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | Step output, M0-M2 (X, Y, Z) | Works, up to 200 kHz per axis (see the step rate limit below) |
 | Motor enable, HLFB readiness and fault (`$744`) | Works, tested with ClearPath-SD |
 | E-stop input, A-9 | Works, tested idle and in motion |
-| Limits, homing, probe, feed hold, cycle start | Tested: homing on X (`$HX`, DI-6) and on Y (`$H` with Y in the first homing cycle, DI-7) with a normally-closed proximity sensor (`$5` inverted); probe (A-10, G38.2) with the same sensor (`$6` inverted), repeatability not measured; A limit (IO-5). Feed hold and cycle start inputs use the same code path, not individually tested |
+| Limits, homing, probe, feed hold, cycle start | Tested: homing on X (`$HX`, DI-6) and on Y (`$H` with Y in the first homing cycle, DI-7) with a normally-closed proximity sensor (`$5` inverted); probe (A-10, G38.2) with the same sensor (`$6` inverted), see below; A limit (IO-5). Feed hold and cycle start inputs use the same code path, not individually tested |
 | Spindle (4-20 mA speed, enable, direction), coolant | Tested: IO-1 to IO-4 follow M3/M4/M5/M7/M8/M9 (LEDs), IO-0 current follows the speed (mA meter) |
 | CCIO-8 expansion (aux I/O, M62-M66) | Tested with one board: inputs, outputs, link loss and recovery |
 | Ethernet: Telnet, WebSocket | Works with DHCP, tested with gSender during motion |
@@ -48,6 +48,11 @@ gearboxes, 3200 steps/rev):
   Telnet status flood: longest sample interrupt 165 us of 200 us (step handler 104 us), exact
   step counts on all four axes, no missed samples. With 4 axes and no CCIO-8: 149 us; 2 axes:
   126 us. One CCIO-8 board added about 10 us; more boards not measured.
+- Probe (`G38.2`, normally-closed inductive sensor on A-10, a bolt on the motor as the target):
+  10 probes at F100 and 5 at F25 each repeated within 0.001 mm (one step is 0.00125 mm). The
+  trigger point was 0.020 mm later at F100 than at F25, a delay of about 16 ms of which the
+  firmware accounts for at most about 1 ms (200 us sampling plus the library's 600 us filter);
+  the rest is the sensor's response. Probe at a fixed feed rate.
 - Telnet and WebSocket at idle: 10,000 status reports in 30 s over Telnet, about 3 ms round
   trip, sample interrupt 50 us, no missed samples.
 
