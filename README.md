@@ -135,8 +135,9 @@ code that the library leaves on the underglow LED.
 | Spindle enable, direction | IO-1, IO-2 (on = CCW) |
 | Flood, mist coolant | IO-3, IO-4 |
 
-Inputs are active when energized (24 V); `$5` (limits), `$6` (probe) and `$14` (control) invert
-them for normally-closed wiring. The E-stop is the exception: normally closed, open is active.
+The ClearCore's inputs are active low: an input is active when it is pulled to ground (0 V), for
+example by a switch to ground. `$5` (limits), `$6` (probe) and `$14` (control) invert them for
+normally-closed wiring. The E-stop is the exception: normally closed to ground, open is active.
 Inputs are filtered by the library over 3 samples (600 us) and polled every sample, so limit,
 probe and control reactions take up to about 1 ms.
 

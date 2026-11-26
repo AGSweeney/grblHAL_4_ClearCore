@@ -43,7 +43,7 @@ struct netif *cc_enet_netif (void);
 bool cc_enet_link_up (void);
 void cc_enet_poll (void);                             // Received frames and lwIP timers. Foreground.
 
-// Inputs, filtered by the library (3 samples). Bit set: input energized.
+// Inputs, filtered by the library (3 samples). Bit set: input active (pulled to ground).
 #define CC_IN_DI6  (1U << 0)
 #define CC_IN_DI7  (1U << 1)
 #define CC_IN_DI8  (1U << 2)
