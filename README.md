@@ -26,7 +26,7 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | Spindle (4-20 mA speed, enable, direction), coolant | Built, not yet tested on hardware |
 | Auxiliary I/O (M62-M66) | Not yet |
 | Ethernet: Telnet, WebSocket | Works with DHCP, tested with gSender during motion |
-| 4th axis (M3) | Builds with `N_AXIS 4`, untested |
+| 4th axis A (M3) | Built by default; enables, no motion tested yet |
 
 What has been checked on hardware, with two ClearPath-SD motors on M0 and M1 (uncoupled, 5:1
 gearboxes, 3200 steps/rev):
@@ -103,7 +103,7 @@ only flags received frames. `tools/net_test.py <ip>` checks both servers with re
 | Signal | Connector |
 |--------|-----------|
 | Ethernet | RJ45 |
-| X, Y, Z motors | M0, M1, M2 (M3 for A when built with 4 axes) |
+| X, Y, Z, A motors | M0, M1, M2, M3 |
 | E-stop, normally closed | A-9: open is E-stop |
 | X, Y, Z limit (also homing) | DI-6, DI-7, DI-8 |
 | Probe | A-10 |
@@ -158,6 +158,11 @@ cd grblHAL_4_ClearCore
 cmake --preset clearcore
 cmake --build --preset clearcore
 ```
+
+The number of axes is a CMake option, `-DN_AXIS=3` or `4` (default 4: A on M3). Whether A is
+rotary (degrees) or linear is a setting, `$376`. Changing the number of axes makes grblHAL reset
+all settings and offsets on the next boot: back them up first and restore them afterwards with
+`tools/settings_backup.py` (`backup`, `restore`, `verify`).
 
 This builds `build/clearcore/grblHAL.bin`, linked to run after the ClearCore USB bootloader
 at 0x4000, and `blink.bin`, a toolchain check that drives no outputs. Machine options go in
