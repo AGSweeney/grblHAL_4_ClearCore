@@ -120,7 +120,7 @@ code that the library leaves on the underglow LED.
 | CCIO-8 boards | COM-1 |
 | X, Y, Z, A motors | M0, M1, M2, M3 |
 | E-stop, normally closed | A-9: open is E-stop |
-| X, Y, Z limit (also homing) | DI-6, DI-7, DI-8 |
+| X, Y, Z, A limit (also homing) | DI-6, DI-7, DI-8, IO-5 |
 | Probe | A-10 |
 | Feed hold, cycle start | A-11, A-12 |
 | Spindle speed | IO-0: 4-20 mA (0-20 mA with `SPINDLE_CURRENT_MIN_UA 0`) |

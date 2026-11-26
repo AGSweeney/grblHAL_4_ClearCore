@@ -19,7 +19,7 @@
 #endif
 
 // Inputs (energized = active, $5/$6/$14 invert): DI-6, DI-7, DI-8 X, Y, Z limits, A-10 probe,
-// A-11 feed hold, A-12 cycle start. A-9: E-stop, normally closed (open = active).
+// A-11 feed hold, A-12 cycle start, IO-5 A limit (4 axes). A-9: E-stop, normally closed (open = active).
 // Outputs: IO-0 spindle speed 4-20 mA, IO-1 spindle enable, IO-2 spindle direction (on = CCW),
 // IO-3 flood, IO-4 mist coolant. Connectors are mapped in clearcore_shim.cpp.
 

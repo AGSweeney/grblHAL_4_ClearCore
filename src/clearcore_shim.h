@@ -50,8 +50,9 @@ void cc_enet_poll (void);                             // Received frames and lwI
 #define CC_IN_A10  (1U << 3)
 #define CC_IN_A11  (1U << 4)
 #define CC_IN_A12  (1U << 5)
+#define CC_IN_IO5  (1U << 6)
 
-void cc_io_init (void);                               // DI-6..8, A-10..12 inputs; IO-0 analog, IO-1..4 outputs.
+void cc_io_init (void);                               // DI-6..8, A-10..12, IO-5 inputs; IO-0 analog, IO-1..4 outputs.
 uint32_t cc_inputs (void);
 void cc_output (uint32_t io, bool on);                // IO-1 to IO-4.
 void cc_analog_out_ua (uint32_t microamps);           // IO-0, 0 to 20000. Any context.

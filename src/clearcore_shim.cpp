@@ -140,7 +140,7 @@ void cc_enet_poll (void)
     EthernetMgr.Refresh();
 }
 
-static DigitalIn *const inputs[] = { &ConnectorDI6, &ConnectorDI7, &ConnectorDI8, &ConnectorA10, &ConnectorA11, &ConnectorA12 };
+static DigitalIn *const inputs[] = { &ConnectorDI6, &ConnectorDI7, &ConnectorDI8, &ConnectorA10, &ConnectorA11, &ConnectorA12, &ConnectorIO5 };
 static DigitalInOut *const outputs[] = { NULL, &ConnectorIO1, &ConnectorIO2, &ConnectorIO3, &ConnectorIO4 };
 
 void cc_io_init (void)

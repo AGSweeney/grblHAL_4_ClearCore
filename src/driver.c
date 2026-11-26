@@ -547,6 +547,9 @@ static limit_signals_t limits_get_state (void)
     state.min.x = !!(inputs & CC_IN_DI6);
     state.min.y = !!(inputs & CC_IN_DI7);
     state.min.z = !!(inputs & CC_IN_DI8);
+#if N_AXIS > 3
+    state.min.a = !!(inputs & CC_IN_IO5);
+#endif
     state.min.mask ^= settings.limits.invert.mask;
 
     return state;
@@ -762,6 +765,9 @@ bool driver_init (void)
     hal.coolant.get_state = coolantGetState;
     hal.coolant_cap.flood = hal.coolant_cap.mist = On;
     hal.limits_cap.min.x = hal.limits_cap.min.y = hal.limits_cap.min.z = On;
+#if N_AXIS > 3
+    hal.limits_cap.min.a = On;
+#endif
     hal.signals_cap.feed_hold = hal.signals_cap.cycle_start = On;
 
     hal.driver_cap.probe = probe_add(Probe_Default, 0xFF, IRQ_Mode_None, NULL, probe_input);
