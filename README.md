@@ -22,8 +22,9 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | Step output, M0-M2 (X, Y, Z) | Works, up to 200 kHz per axis (see the step rate limit below) |
 | Motor enable, HLFB readiness and fault (`$744`) | Works, tested with ClearPath-SD |
 | E-stop input, A-9 | Works, tested idle and in motion |
-| Limits, homing, probe, control inputs | Not yet |
-| Spindle, coolant, auxiliary I/O | Not yet |
+| Limits, homing, probe, feed hold, cycle start | Built, not yet tested on hardware |
+| Spindle (4-20 mA speed, enable, direction), coolant | Built, not yet tested on hardware |
+| Auxiliary I/O (M62-M66) | Not yet |
 | Ethernet: Telnet, WebSocket | Works with DHCP, tested at idle |
 | 4th axis (M3) | Builds with `N_AXIS 4`, untested |
 
@@ -97,7 +98,22 @@ only flags received frames. `tools/net_test.py <ip>` checks both servers with re
 | Ethernet | RJ45 |
 | X, Y, Z motors | M0, M1, M2 (M3 for A when built with 4 axes) |
 | E-stop, normally closed | A-9: open is E-stop |
-| Reserved, not implemented | DI-6..8 X/Y/Z limits, IO-5 A limit, A-10 probe, A-11 feed hold, A-12 cycle start, IO-0..2 spindle PWM/enable/direction, IO-3 flood, IO-4 mist |
+| X, Y, Z limit (also homing) | DI-6, DI-7, DI-8 |
+| Probe | A-10 |
+| Feed hold, cycle start | A-11, A-12 |
+| Spindle speed | IO-0: 4-20 mA (0-20 mA with `SPINDLE_CURRENT_MIN_UA 0`) |
+| Spindle enable, direction | IO-1, IO-2 (on = CCW) |
+| Flood, mist coolant | IO-3, IO-4 |
+
+Inputs are active when energized (24 V); `$5` (limits), `$6` (probe) and `$14` (control) invert
+them for normally-closed wiring. The E-stop is the exception: normally closed, open is active.
+Inputs are filtered by the library over 3 samples (600 us) and polled every sample, so limit,
+probe and control reactions take up to about 1 ms.
+
+The spindle speed output uses grblHAL's PWM spindle calculations with a 4096 step range: `$30`
+and `$31` set the RPM range, `$34`-`$36` the off, minimum and maximum output in percent of the
+4-20 mA span, and `$33` (PWM frequency) has no effect. With the spindle off the output is at the
+off value, 4 mA by default.
 
 ## Settings and behaviour specific to this driver
 

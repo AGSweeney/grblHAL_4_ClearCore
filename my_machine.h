@@ -12,11 +12,8 @@
 
 #define BOARD_CLEARCORE
 
-// Spindle, probe, control and coolant are enabled when their drivers are added.
-#define SPINDLE0_ENABLE SPINDLE_NONE
-#define PROBE_ENABLE    0
-#define CONTROL_ENABLE  0
-#define COOLANT_ENABLE  0
+// Spindle speed on IO-0 as 4-20 mA; uncomment for 0-20 mA.
+//#define SPINDLE_CURRENT_MIN_UA 0
 
 // Networking: Ethernet with DHCP, Telnet (port 23) and WebSocket (port 80). See $70-$76.
 #define ETHERNET_ENABLE  1

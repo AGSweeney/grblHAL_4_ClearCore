@@ -140,6 +140,43 @@ void cc_enet_poll (void)
     EthernetMgr.Refresh();
 }
 
+static DigitalIn *const inputs[] = { &ConnectorDI6, &ConnectorDI7, &ConnectorDI8, &ConnectorA10, &ConnectorA11, &ConnectorA12 };
+static DigitalInOut *const outputs[] = { NULL, &ConnectorIO1, &ConnectorIO2, &ConnectorIO3, &ConnectorIO4 };
+
+void cc_io_init (void)
+{
+    for(uint32_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++)
+        inputs[i]->Mode(Connector::INPUT_DIGITAL);
+    for(uint32_t i = 1; i < sizeof(outputs) / sizeof(outputs[0]); i++) {
+        outputs[i]->Mode(Connector::OUTPUT_DIGITAL);
+        outputs[i]->State(false);
+    }
+    ConnectorIO0.Mode(Connector::OUTPUT_ANALOG);
+}
+
+uint32_t cc_inputs (void)
+{
+    uint32_t bits = 0;
+
+    for(uint32_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        if(inputs[i]->State())
+            bits |= 1U << i;
+    }
+
+    return bits;
+}
+
+void cc_output (uint32_t io, bool on)
+{
+    if(io >= 1 && io < sizeof(outputs) / sizeof(outputs[0]))
+        outputs[io]->State(on);
+}
+
+void cc_analog_out_ua (uint32_t microamps)
+{
+    ConnectorIO0.OutputCurrent((uint16_t)(microamps > 20000 ? 20000 : microamps));
+}
+
 void cc_usb_open (void)
 {
     UsbMgr.PortOpen();

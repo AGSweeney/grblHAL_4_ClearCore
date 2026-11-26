@@ -77,6 +77,8 @@ static void motor_enable (uint_fast8_t idx, bool on)
     cc_motor_enable(idx, on); // Enables interrupts.
 }
 
+static void inputs_poll (void);
+
 /* Interrupt context */
 
 // Enabled and, for axes with motor fault detection on, HLFB good.
@@ -229,8 +231,10 @@ static void sample_handler (void)
             delay.done = true;
     }
 
-    if(IOInitDone)
+    if(IOInitDone) {
         estop_poll();
+        inputs_poll();
+    }
 
     motors_poll();
 
@@ -523,31 +527,173 @@ static status_code_t report_stats (sys_state_t state, char *args)
     return Status_OK;
 }
 
-/* I/O: placeholders, no inputs or outputs other than the motors are handled yet */
+/* Inputs: polled every sample, filtered by the library (3 samples, 600 us) */
 
-static void limits_enable (bool on, axes_signals_t homing_cycle) {}
+static volatile uint32_t inputs = 0;
+static volatile bool hard_limits = false;
 
 static limit_signals_t limits_get_state (void)
 {
-    return (limit_signals_t){0};
+    limit_signals_t state = {0};
+
+    state.min.x = !!(inputs & CC_IN_DI6);
+    state.min.y = !!(inputs & CC_IN_DI7);
+    state.min.z = !!(inputs & CC_IN_DI8);
+    state.min.mask ^= settings.limits.invert.mask;
+
+    return state;
+}
+
+// Hard limits are reported on activation while enabled, and not during homing, which polls them.
+static void limits_enable (bool on, axes_signals_t homing_cycle)
+{
+    hard_limits = on && homing_cycle.mask == 0;
 }
 
 static control_signals_t control_get_state (void)
 {
-    return (control_signals_t){ .e_stop = estop || estop_hold, .motor_fault = motor_faults.bits != 0 };
+    control_signals_t signals = {0};
+
+    signals.feed_hold = !!(inputs & CC_IN_A11);
+    signals.cycle_start = !!(inputs & CC_IN_A12);
+    signals.feed_hold ^= settings.control_invert.feed_hold;
+    signals.cycle_start ^= settings.control_invert.cycle_start;
+    signals.e_stop = estop || estop_hold;
+    signals.motor_fault = motor_faults.bits != 0;
+
+    return signals;
 }
 
-static void coolantSetState (coolant_state_t mode) {}
+static bool probe_input (void *input)
+{
+    return !!(inputs & CC_IN_A10); // The core applies $6.
+}
+
+static void inputs_poll (void)
+{
+    static uint32_t limits_prev = 0, control_prev = 0;
+
+    inputs = cc_inputs();
+
+    limit_signals_t limits = limits_get_state();
+    if(hard_limits && (limits.min.mask & ~limits_prev))
+        hal.limits.interrupt_callback(limits);
+    limits_prev = limits.min.mask;
+
+    control_signals_t control = control_get_state();
+    uint32_t events = (control.feed_hold ? 1 : 0) | (control.cycle_start ? 2 : 0);
+    if((events & ~control_prev) && sys.driver_started)
+        hal.control.interrupt_callback(control);
+    control_prev = events;
+}
+
+/* Spindle: speed as a 4-20 mA (or 0-20 mA) reference on IO-0, using the core's PWM spindle
+   calculations with a 4096 step range. Enable IO-1, direction IO-2. */
+
+#define SPINDLE_RANGE 4096
+
+static spindle_pwm_t spindle_pwm;
+
+static void spindle_out (spindle_ptrs_t *spindle, bool on)
+{
+    spindle->context.pwm->flags.enable_out = on;
+    cc_output(1, on ^ spindle->context.pwm->settings->invert.on);
+}
+
+static void spindle_dir (spindle_ptrs_t *spindle, bool ccw)
+{
+    cc_output(2, ccw ^ spindle->context.pwm->settings->invert.ccw);
+}
+
+static void spindle_current (uint_fast16_t value)
+{
+    cc_analog_out_ua(SPINDLE_CURRENT_MIN_UA + (uint32_t)(SPINDLE_CURRENT_MAX_UA - SPINDLE_CURRENT_MIN_UA) * value / SPINDLE_RANGE);
+}
+
+// Also called from the stepper interrupt (laser mode, spindle overrides in motion).
+static void spindle_update_pwm (spindle_ptrs_t *spindle, uint_fast16_t pwm_value)
+{
+    if(pwm_value == spindle->context.pwm->off_value) {
+        if(spindle->context.pwm->flags.rpm_controlled)
+            spindle_out(spindle, false);
+        spindle_current(spindle->context.pwm->off_value);
+    } else {
+        spindle_current(pwm_value);
+        if(!spindle->context.pwm->flags.enable_out && spindle->context.pwm->flags.rpm_controlled)
+            spindle_out(spindle, true);
+    }
+}
+
+static uint_fast16_t spindle_get_pwm (spindle_ptrs_t *spindle, float rpm)
+{
+    return spindle->context.pwm->compute_value(spindle->context.pwm, rpm, false);
+}
+
+static void spindle_set_state_ (spindle_ptrs_t *spindle, spindle_state_t state, float rpm)
+{
+    if(!state.on) {
+        spindle_out(spindle, false);
+        spindle_current(spindle->context.pwm->off_value);
+    } else {
+        spindle_dir(spindle, state.ccw);
+        if(rpm == 0.0f && spindle->context.pwm->flags.rpm_controlled) {
+            spindle_out(spindle, false);
+            spindle_current(spindle->context.pwm->off_value);
+        } else {
+            spindle_out(spindle, true);
+            spindle_update_pwm(spindle, spindle->context.pwm->compute_value(spindle->context.pwm, rpm, false));
+        }
+    }
+}
+
+static spindle_state_t spindle_get_state (spindle_ptrs_t *spindle)
+{
+    spindle_state_t state = {0};
+
+    state.on = spindle->context.pwm->flags.enable_out || (spindle->param && spindle->param->state.on);
+    state.ccw = spindle->param && spindle->param->state.ccw;
+
+    return state;
+}
+
+static bool spindle_config (spindle_ptrs_t *spindle)
+{
+    if(spindle == NULL)
+        return false;
+
+    // The PWM period becomes SPINDLE_RANGE whatever $33 (PWM frequency) is set to.
+    bool ok = spindle_precompute_pwm_values(spindle, &spindle_pwm, &settings.pwm_spindle,
+                                           (uint32_t)(settings.pwm_spindle.pwm_freq * SPINDLE_RANGE));
+    spindle_update_caps(spindle, ok ? &spindle_pwm : NULL);
+
+    return ok;
+}
+
+static spindle_id_t spindle_id = -1;
+
+/* Coolant: IO-3 flood, IO-4 mist */
+
+static coolant_state_t coolant = {0};
+
+static void coolantSetState (coolant_state_t mode)
+{
+    coolant.flood = mode.flood;
+    coolant.mist = mode.mist;
+    cc_output(3, mode.flood ^ settings.coolant.invert.flood);
+    cc_output(4, mode.mist ^ settings.coolant.invert.mist);
+}
 
 static coolant_state_t coolantGetState (void)
 {
-    return (coolant_state_t){0};
+    return coolant;
 }
 
 /* Setup */
 
 static void settings_changed (settings_t *settings, settings_changed_flags_t changed)
 {
+    if(IOInitDone && spindle_id >= 0)
+        spindle_config(spindle_get_hal(spindle_id, SpindleHAL_Configured));
 }
 
 static bool driver_setup (settings_t *settings)
@@ -557,6 +703,8 @@ static bool driver_setup (settings_t *settings)
     enet_start();
 #endif
     cc_estop_init();
+    cc_io_init();
+    cc_analog_out_ua(SPINDLE_CURRENT_MIN_UA);
     driver_delay_ms(10, NULL); // Let the input settle: the core checks the E-stop when it starts.
     estop = !cc_estop_closed() ^ settings->control_invert.e_stop;
 
@@ -604,7 +752,23 @@ bool driver_init (void)
 
     hal.coolant.set_state = coolantSetState;
     hal.coolant.get_state = coolantGetState;
-    hal.coolant_cap.value = 0;
+    hal.coolant_cap.flood = hal.coolant_cap.mist = On;
+    hal.limits_cap.min.x = hal.limits_cap.min.y = hal.limits_cap.min.z = On;
+    hal.signals_cap.feed_hold = hal.signals_cap.cycle_start = On;
+
+    hal.driver_cap.probe = probe_add(Probe_Default, 0xFF, IRQ_Mode_None, NULL, probe_input);
+
+    static const spindle_ptrs_t spindle = {
+        .type = SpindleType_PWM,
+        .ref_id = SPINDLE_PWM0,
+        .config = spindle_config,
+        .set_state = spindle_set_state_,
+        .get_state = spindle_get_state,
+        .get_pwm = spindle_get_pwm,
+        .update_pwm = spindle_update_pwm,
+        .cap = { .gpio_controlled = On, .variable = On, .laser = On, .direction = On }
+    };
+    spindle_id = spindle_register(&spindle, "4-20 mA");
     hal.signals_cap.e_stop = On;
     hal.signals_cap.motor_fault = On;
     hal.motor_fault_cap.a.mask = AXES_BITMASK;

@@ -43,6 +43,19 @@ struct netif *cc_enet_netif (void);
 bool cc_enet_link_up (void);
 void cc_enet_poll (void);                             // Received frames and lwIP timers. Foreground.
 
+// Inputs, filtered by the library (3 samples). Bit set: input energized.
+#define CC_IN_DI6  (1U << 0)
+#define CC_IN_DI7  (1U << 1)
+#define CC_IN_DI8  (1U << 2)
+#define CC_IN_A10  (1U << 3)
+#define CC_IN_A11  (1U << 4)
+#define CC_IN_A12  (1U << 5)
+
+void cc_io_init (void);                               // DI-6..8, A-10..12 inputs; IO-0 analog, IO-1..4 outputs.
+uint32_t cc_inputs (void);
+void cc_output (uint32_t io, bool on);                // IO-1 to IO-4.
+void cc_analog_out_ua (uint32_t microamps);           // IO-0, 0 to 20000. Any context.
+
 void cc_usb_open (void);
 bool cc_usb_connected (void);
 int32_t cc_usb_getc (void);                           // -1 when empty. One context at a time.
