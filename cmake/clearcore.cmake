@@ -41,5 +41,8 @@ target_compile_features(clearcore PUBLIC cxx_std_11)
 file(GLOB LW_SRC CONFIGURE_DEPENDS "${LW}/src/core/*.c" "${LW}/src/core/ipv4/*.c")
 add_library(lwip STATIC ${LW_SRC} ${LW}/src/netif/ethernet.c ${LW}/src/api/err.c
   ${LW}/port/include/ethernetif.c)
+# Options over the library's lwipopts.h, for the Telnet and WebSocket servers: a larger heap for
+# TCP send data (4 KB by default) and the DHCP hostname. Applied to every user of lwIP.
+target_compile_definitions(lwip PUBLIC MEM_SIZE=16384 MEMP_NUM_TCP_SEG=32 LWIP_NETIF_HOSTNAME=1)
 target_link_libraries(lwip PUBLIC clearcore)
 target_link_libraries(clearcore PUBLIC lwip)

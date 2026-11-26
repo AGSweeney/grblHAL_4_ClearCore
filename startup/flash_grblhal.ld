@@ -96,7 +96,7 @@ SECTIONS
 		*libclearcore.a:LinearInterpolator.cpp.obj *libclearcore.a:TrigLUT.cpp.obj *libclearcore.a:UnitConverter.cpp.obj
 		*libclearcore.a:NvmManager.cpp.obj *libclearcore.a:EthernetTcp.cpp.obj *libclearcore.a:EthernetTcpClient.cpp.obj
 		*libclearcore.a:EthernetTcpServer.cpp.obj *libclearcore.a:EthernetUdp.cpp.obj *libclearcore.a:EthernetUtils.cpp.obj
-		*liblwip.a:* *libm.a:* *libstdc++.a:* *libc.a:libc_a-*printf*.o *libc.a:libc_a-dtoa.o *libc.a:libc_a-mprec.o
+		*liblwip.a:* *networking/networking.c.obj *networking/sha1.c.obj *networking/base64.c.obj *networking/utils.c.obj *networking/dhcpserver.c.obj *src/enet.c.obj *libm.a:* *libstdc++.a:* *libc.a:libc_a-*printf*.o *libc.a:libc_a-dtoa.o *libc.a:libc_a-mprec.o
 		*libc.a:libc_a-strtod.o *libc.a:libc_a-locale.o *libc.a:libc_a-*scanf*.o) .text*)
 
 		KEEP(*(.init))
@@ -148,7 +148,7 @@ SECTIONS
 		*libclearcore.a:LinearInterpolator.cpp.obj *libclearcore.a:TrigLUT.cpp.obj *libclearcore.a:UnitConverter.cpp.obj
 		*libclearcore.a:NvmManager.cpp.obj *libclearcore.a:EthernetTcp.cpp.obj *libclearcore.a:EthernetTcpClient.cpp.obj
 		*libclearcore.a:EthernetTcpServer.cpp.obj *libclearcore.a:EthernetUdp.cpp.obj *libclearcore.a:EthernetUtils.cpp.obj
-		*liblwip.a:* *libm.a:* *libstdc++.a:* *libc.a:libc_a-*printf*.o *libc.a:libc_a-dtoa.o *libc.a:libc_a-mprec.o
+		*liblwip.a:* *networking/networking.c.obj *networking/sha1.c.obj *networking/base64.c.obj *networking/utils.c.obj *networking/dhcpserver.c.obj *src/enet.c.obj *libm.a:* *libstdc++.a:* *libc.a:libc_a-*printf*.o *libc.a:libc_a-dtoa.o *libc.a:libc_a-mprec.o
 		*libc.a:libc_a-strtod.o *libc.a:libc_a-locale.o *libc.a:libc_a-*scanf*.o) .rodata*)
 	} > FLASH
 

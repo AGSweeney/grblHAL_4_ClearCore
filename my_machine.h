@@ -17,3 +17,8 @@
 #define PROBE_ENABLE    0
 #define CONTROL_ENABLE  0
 #define COOLANT_ENABLE  0
+
+// Networking: Ethernet with DHCP, Telnet (port 23) and WebSocket (port 80). See $70-$76.
+#define ETHERNET_ENABLE  1
+#define TELNET_ENABLE    1
+#define WEBSOCKET_ENABLE 1

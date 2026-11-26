@@ -24,6 +24,9 @@
 #include "driver.h"
 #include "clearcore_shim.h"
 #include "step_clock.h"
+#if ETHERNET_ENABLE
+#include "enet.h"
+#endif
 #include "grbl/state_machine.h"
 #include "grbl/task.h"
 
@@ -550,6 +553,9 @@ static void settings_changed (settings_t *settings, settings_changed_flags_t cha
 static bool driver_setup (settings_t *settings)
 {
     cc_motors_init(N_AXIS);
+#if ETHERNET_ENABLE
+    enet_start();
+#endif
     cc_estop_init();
     driver_delay_ms(10, NULL); // Let the input settle: the core checks the E-stop when it starts.
     estop = !cc_estop_closed() ^ settings->control_invert.e_stop;
@@ -624,6 +630,9 @@ bool driver_init (void)
     system_register_commands(&commands);
 
     nvs_flash_init();
+#if ETHERNET_ENABLE
+    enet_init(); // Allocates its settings in NVS: before the core loads them.
+#endif
 
     stream_connect(usb_stream_init());
     cc_sample_callback_set(sample_handler);

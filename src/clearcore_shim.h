@@ -37,6 +37,12 @@ bool cc_estop_closed (void);                          // Filtered, 600 us. True:
 
 uint32_t cc_sample_isr_max_cycles (void);             // Longest sample interrupt since the last call.
 
+struct netif;
+void cc_enet_setup (void);                            // lwIP and the network interface, once.
+struct netif *cc_enet_netif (void);
+bool cc_enet_link_up (void);
+void cc_enet_poll (void);                             // Received frames and lwIP timers. Foreground.
+
 void cc_usb_open (void);
 bool cc_usb_connected (void);
 int32_t cc_usb_getc (void);                           // -1 when empty. One context at a time.

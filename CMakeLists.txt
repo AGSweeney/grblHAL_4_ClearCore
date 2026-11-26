@@ -35,12 +35,13 @@ clearcore_image(blink)
 
 # grblHAL
 include(grbl/CMakeLists.txt)
-add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c src/nvs_flash.c src/clearcore_shim.cpp)
+include(networking/CMakeLists.txt)
+add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c src/nvs_flash.c src/enet.c src/clearcore_shim.cpp)
 # AMASS is pointless when steps are output per sample. Idle lock 255: keep servos enabled.
 # Pulse width is set by the library; the core only uses the setting to limit the step rate.
 target_compile_definitions(grblHAL PRIVATE "ISR_CODE=__attribute__((section(\".text.isr\")))" MAX_AMASS_LEVEL=1 DEFAULT_STEPPER_IDLE_LOCK_TIME=255 DEFAULT_STEP_PULSE_MICROSECONDS=1.0f)
 target_include_directories(grblHAL PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(grblHAL PRIVATE grbl)
+target_link_libraries(grblHAL PRIVATE grbl networking)
 clearcore_image(grblHAL)
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)

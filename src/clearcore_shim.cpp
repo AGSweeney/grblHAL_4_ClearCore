@@ -120,6 +120,26 @@ uint32_t cc_sample_isr_max_cycles (void)
     return max;
 }
 
+void cc_enet_setup (void)
+{
+    EthernetMgr.Setup();
+}
+
+struct netif *cc_enet_netif (void)
+{
+    return EthernetMgr.MacInterface();
+}
+
+bool cc_enet_link_up (void)
+{
+    return EthernetMgr.PhyLinkActive();
+}
+
+void cc_enet_poll (void)
+{
+    EthernetMgr.Refresh();
+}
+
 void cc_usb_open (void)
 {
     UsbMgr.PortOpen();

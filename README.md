@@ -24,7 +24,7 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | E-stop input, A-9 | Works, tested idle and in motion |
 | Limits, homing, probe, control inputs | Not yet |
 | Spindle, coolant, auxiliary I/O | Not yet |
-| Ethernet (Telnet, WebSocket) | Not yet |
+| Ethernet: Telnet, WebSocket | Works with DHCP, tested at idle |
 | 4th axis (M3) | Builds with `N_AXIS 4`, untested |
 
 What has been checked on hardware, with two ClearPath-SD motors on M0 and M1 (uncoupled, 5:1
@@ -79,10 +79,22 @@ Consequences:
 - `$0` (step pulse time) only limits the step rate: the core requires pulse + 2 us to fit
   the step period. Set it to 1.
 
+## Networking
+
+Ethernet uses the library's MAC, PHY, lwIP and network interface, and the grblHAL networking
+plugin for the Telnet (port 23) and WebSocket (port 80) servers. DHCP by default: `$I` shows the
+address (`[IP:...]`). The network settings are `$70` (services), `$300` (hostname), `$301` (IP mode:
+0 static, 1 DHCP), `$302`-`$304` (static address, gateway, netmask), `$305` (Telnet port) and
+`$307` (WebSocket port); they take effect after a reset.
+
+All lwIP processing runs in the foreground every millisecond; the library's Ethernet interrupt
+only flags received frames. `tools/net_test.py <ip>` checks both servers with read-only commands.
+
 ## Connections
 
 | Signal | Connector |
 |--------|-----------|
+| Ethernet | RJ45 |
 | X, Y, Z motors | M0, M1, M2 (M3 for A when built with 4 axes) |
 | E-stop, normally closed | A-9: open is E-stop |
 | Reserved, not implemented | DI-6..8 X/Y/Z limits, IO-5 A limit, A-10 probe, A-11 feed hold, A-12 cycle start, IO-0..2 spindle PWM/enable/direction, IO-3 flood, IO-4 mist |
