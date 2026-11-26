@@ -177,6 +177,76 @@ void cc_analog_out_ua (uint32_t microamps)
     ConnectorIO0.OutputCurrent((uint16_t)(microamps > 20000 ? 20000 : microamps));
 }
 
+// As in the Electronic CAM Workbench: with the port open and no board, the library runs a blocking
+// discovery from the SysTick interrupt every second, so the port is closed again when nothing answers.
+// The wait covers a board still powering up (the library retries after a second). A board added
+// later needs a restart.
+uint8_t cc_ccio_start (void)
+{
+    ConnectorCOM1.Mode(Connector::CCIO);
+    ConnectorCOM1.PortOpen();
+    if(CcioMgr.CcioCount() == 0)
+        Delay_ms(1200);
+
+    uint8_t boards = CcioMgr.CcioCount();
+
+    if(boards == 0) {
+        __disable_irq();
+        ConnectorCOM1.SpiAsyncWaitComplete(); // The sample interrupt polls the link with DMA.
+        CcioMgr.LinkClose();
+        __enable_irq();
+        ConnectorCOM1.PortClose();
+    }
+
+    return boards;
+}
+
+void cc_ccio_pin_mode (uint32_t pin, bool output)
+{
+    CcioMgr.PinByIndex((ClearCorePins)(CLEARCORE_PIN_CCIOA0 + pin))->Mode(output ? Connector::OUTPUT_DIGITAL : Connector::INPUT_DIGITAL);
+}
+
+void cc_ccio_output (uint32_t pin, bool on)
+{
+    CcioMgr.PinState((ClearCorePins)(CLEARCORE_PIN_CCIOA0 + pin), on);
+}
+
+bool cc_ccio_link_ok (void)
+{
+    return ConnectorCOM1.PortIsOpen() && !CcioMgr.LinkBroken();
+}
+
+// 64 bits written by the sample interrupt can tear: read until two reads agree. The link is checked
+// after the read, so a break during it still reads as all open.
+uint64_t cc_ccio_inputs (void)
+{
+    uint64_t a, b;
+
+    do {
+        a = CcioMgr.InputState();
+        b = CcioMgr.InputState();
+    } while(a != b);
+
+    return cc_ccio_link_ok() ? a : 0;
+}
+
+// The library sets blink code 3-4 (device error group, CCIO bit) on the underglow LED when the link
+// breaks and leaves it after the link is back. Interrupts are held off: the sample interrupt writes
+// the same byte.
+void cc_ccio_link_poll (void)
+{
+    static bool down = true;
+    bool now = CcioMgr.LinkBroken();
+
+    if(down && !now) {
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        StatusMgr.BlinkCodeClear(BlinkCodeDriver::BLINK_GROUP_DEVICE_ERROR + 1, 4);
+        __set_PRIMASK(primask);
+    }
+    down = now;
+}
+
 void cc_usb_open (void)
 {
     UsbMgr.PortOpen();

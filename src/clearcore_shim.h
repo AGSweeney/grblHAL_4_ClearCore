@@ -56,6 +56,14 @@ uint32_t cc_inputs (void);
 void cc_output (uint32_t io, bool on);                // IO-1 to IO-4.
 void cc_analog_out_ua (uint32_t microamps);           // IO-0, 0 to 20000. Any context.
 
+// CCIO-8 boards on COM-1. Pin: board * 8 + pin.
+uint8_t cc_ccio_start (void);                         // Boot: finds the boards, closes the port if none.
+void cc_ccio_pin_mode (uint32_t pin, bool output);
+void cc_ccio_output (uint32_t pin, bool on);
+uint64_t cc_ccio_inputs (void);                       // 0 while the link is broken.
+bool cc_ccio_link_ok (void);
+void cc_ccio_link_poll (void);                        // Foreground: clears the CCIO blink code when the link is back.
+
 void cc_usb_open (void);
 bool cc_usb_connected (void);
 int32_t cc_usb_getc (void);                           // -1 when empty. One context at a time.

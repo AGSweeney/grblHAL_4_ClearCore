@@ -24,7 +24,7 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | E-stop input, A-9 | Works, tested idle and in motion |
 | Limits, homing, probe, feed hold, cycle start | Built, not yet tested on hardware |
 | Spindle (4-20 mA speed, enable, direction), coolant | Built, not yet tested on hardware |
-| Auxiliary I/O (M62-M66) | Not yet |
+| CCIO-8 expansion (aux I/O, M62-M66) | Inputs tested with one board, link loss and recovery tested; outputs not yet tested |
 | Ethernet: Telnet, WebSocket | Works with DHCP, tested with gSender during motion |
 | 4th axis A (M3) | Built by default; enables, no motion tested yet |
 
@@ -98,11 +98,26 @@ address (`[IP:...]`). The network settings are `$70` (services), `$300` (hostnam
 All lwIP processing runs in the foreground every millisecond; the library's Ethernet interrupt
 only flags received frames. `tools/net_test.py <ip>` checks both servers with read-only commands.
 
+## CCIO-8 expansion
+
+Up to 8 CCIO-8 boards on COM-1 become grblHAL auxiliary ports: `M62`-`M65` switch outputs, `M66`
+reads or waits for inputs, `$PINSTATE` lists them. They are found at boot: with none found the port
+is closed again (otherwise the library would run a blocking search every second), so a board added
+later needs a reset. Each pin is an input or an output: `$450`-`$457` (boards 1-8, one bit per pin,
+set = output), default all inputs, applied at the next reset.
+
+The library refreshes the boards from the sample interrupt (about 10 us per sample with one
+board). There are no input interrupts: use the ClearCore's own inputs for limits, probe and E-stop.
+If the link breaks, every CCIO input reads 0 at once and `$CCSTAT` shows `CCIO=n,broken`; the
+library reconnects by itself when the cable is back, and the driver then clears the CCIO error blink
+code that the library leaves on the underglow LED.
+
 ## Connections
 
 | Signal | Connector |
 |--------|-----------|
 | Ethernet | RJ45 |
+| CCIO-8 boards | COM-1 |
 | X, Y, Z, A motors | M0, M1, M2, M3 |
 | E-stop, normally closed | A-9: open is E-stop |
 | X, Y, Z limit (also homing) | DI-6, DI-7, DI-8 |

@@ -36,7 +36,7 @@ clearcore_image(blink)
 # grblHAL
 include(grbl/CMakeLists.txt)
 include(networking/CMakeLists.txt)
-add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c src/nvs_flash.c src/enet.c src/clearcore_shim.cpp)
+add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c src/nvs_flash.c src/enet.c src/ccio.c src/clearcore_shim.cpp)
 # AMASS is pointless when steps are output per sample. Idle lock 255: keep servos enabled.
 # Pulse width is set by the library; the core only uses the setting to limit the step rate.
 # Axes: 3 (X, Y, Z on M0-M2) or 4 (A on M3). Changing it resets the grblHAL settings and offsets.

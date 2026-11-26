@@ -107,6 +107,16 @@ static void cache_invalidate (void)
     __set_PRIMASK(primask);
 }
 
+bool nvs_flash_read_raw (uint32_t nvs_address, uint8_t *dest, uint32_t size)
+{
+    if(nvs_address + size > NVS_FLASH_SIZE)
+        return false;
+
+    memcpy(dest, (const void *)(NVS_FLASH_ADDR + nvs_address), size);
+
+    return true;
+}
+
 static bool nvs_read (uint8_t *dest)
 {
     memcpy(dest, (const void *)NVS_FLASH_ADDR, hal.nvs.size);

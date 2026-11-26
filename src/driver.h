@@ -32,5 +32,6 @@ uint32_t sys_now (void); // lwIP time base, ms (enet.c). Not declared by lwIP wi
 #endif
 
 bool nvs_flash_init (void);
+bool nvs_flash_read_raw (uint32_t nvs_address, uint8_t *dest, uint32_t size); // Before the core loads NVS.
 bool nvs_flash_scratch_test (void);
 uint32_t nvs_flash_bank_faults (uint32_t *last_pc);

@@ -19,3 +19,6 @@
 #define ETHERNET_ENABLE  1
 #define TELNET_ENABLE    1
 #define WEBSOCKET_ENABLE 1
+
+// CCIO-8 expansion boards on COM-1, found at boot: auxiliary I/O, directions in $450-$457.
+#define CCIO_ENABLE      1

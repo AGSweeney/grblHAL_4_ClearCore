@@ -27,6 +27,9 @@
 #if ETHERNET_ENABLE
 #include "enet.h"
 #endif
+#if CCIO_ENABLE
+#include "ccio.h"
+#endif
 #include "grbl/state_machine.h"
 #include "grbl/task.h"
 
@@ -520,6 +523,11 @@ static status_code_t report_stats (sys_state_t state, char *args)
         hal.stream.write(s);
     }
     hal.stream.write(bank_test_left ? "|BANKTEST" : "");
+#if CCIO_ENABLE
+    hal.stream.write("|CCIO=");
+    hal.stream.write(uitoa(ccio_boards()));
+    hal.stream.write(ccio_boards() ? (cc_ccio_link_ok() ? ",ok" : ",broken") : "");
+#endif
     hal.stream.write(estop ? "|ESTOP" : "");
     hal.stream.write("]" ASCII_EOL);
     isr_cycles_max = isr_events_max = sample_isr_max = sample_interval_max = 0;
@@ -796,6 +804,9 @@ bool driver_init (void)
     nvs_flash_init();
 #if ETHERNET_ENABLE
     enet_init(); // Allocates its settings in NVS: before the core loads them.
+#endif
+#if CCIO_ENABLE
+    ccio_init(); // After the other NVS allocations: reads its settings from flash by address.
 #endif
 
     stream_connect(usb_stream_init());
