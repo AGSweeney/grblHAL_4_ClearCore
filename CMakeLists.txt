@@ -43,6 +43,10 @@ add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c
 set(N_AXIS 4 CACHE STRING "Number of axes, 3 or 4")
 set_property(CACHE N_AXIS PROPERTY STRINGS 3 4)
 target_compile_definitions(grblHAL PRIVATE N_AXIS=${N_AXIS})
+# Tool table (G43 H, G10 L1, $TT), stored with the settings. Changing it can reset the driver and
+# plugin settings: back them up first (tools/settings_backup.py).
+set(N_TOOLS 16 CACHE STRING "Tool table size, 0 for none")
+target_compile_definitions(grblHAL PRIVATE N_TOOLS=${N_TOOLS})
 target_compile_definitions(grblHAL PRIVATE "ISR_CODE=__attribute__((section(\".text.isr\")))" MAX_AMASS_LEVEL=1 DEFAULT_STEPPER_IDLE_LOCK_TIME=255 DEFAULT_STEP_PULSE_MICROSECONDS=1.0f)
 target_include_directories(grblHAL PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(grblHAL PRIVATE grbl networking)

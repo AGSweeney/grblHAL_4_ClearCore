@@ -192,6 +192,9 @@ cmake --preset clearcore
 cmake --build --preset clearcore
 ```
 
+The tool table size is a CMake option, `-DN_TOOLS=16` by default (0 for none): it enables `G43 H`,
+`G10 L1` and the tool lines in `$#`. Like the axis count, changing it can reset settings.
+
 The number of axes is a CMake option, `-DN_AXIS=3` or `4` (default 4: A on M3). Whether A is
 rotary (degrees) or linear is a setting, `$376`. Changing the number of axes makes grblHAL reset
 all settings and offsets on the next boot: back them up first and restore them afterwards with
