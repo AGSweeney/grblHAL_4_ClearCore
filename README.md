@@ -101,7 +101,9 @@ address (`[IP:...]`). The network settings are `$70` (services), `$300` (hostnam
 
 Telnet and WebSocket each take one client at a time: a second connection is refused while one is
 open. TCP keepalive (probes after 10 s idle, every 2 s, 3 tries) drops a client that has gone away
-without closing, such as a PC that went to sleep, so that a sender can connect again.
+without closing, such as a PC that went to sleep, so that a sender can connect again. Not yet
+tested with a vanished client while the ClearCore's own link stays up; when the ClearCore's link
+goes down the servers drop their client anyway (tested).
 
 All lwIP processing runs in the foreground every millisecond; the library's Ethernet interrupt
 only flags received frames. `tools/net_test.py <ip>` checks both servers with read-only commands.
