@@ -24,7 +24,7 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | E-stop input, A-9 | Works, tested idle and in motion |
 | Limits, homing, probe, feed hold, cycle start | Built, not yet tested on hardware |
 | Spindle (4-20 mA speed, enable, direction), coolant | Built, not yet tested on hardware |
-| CCIO-8 expansion (aux I/O, M62-M66) | Inputs tested with one board, link loss and recovery tested; outputs not yet tested |
+| CCIO-8 expansion (aux I/O, M62-M66) | Tested with one board: inputs, outputs, link loss and recovery |
 | Ethernet: Telnet, WebSocket | Works with DHCP, tested with gSender during motion |
 | 4th axis A (M3) | Built by default; enables, no motion tested yet |
 
