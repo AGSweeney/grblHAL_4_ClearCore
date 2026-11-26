@@ -39,7 +39,7 @@ gearboxes, 3200 steps/rev):
   feed holds, with exact step counts, no missed samples and no upper flash bank access from
   interrupts, while flash was being erased and written every second.
 - A 5166-move laser vector program (89 contours, mostly short G1 segments, 363 in of path),
-  streamed by gSender over Ethernet (Telnet) at up to 3750 motor rpm and 2500 rev/s^2 (the
+  streamed by gSender over Ethernet at up to 3750 motor rpm and 2500 rev/s^2 (the
   200 kHz step rate limit): both ClearPath motors were back at position 0 in MSP at the end,
   so no step was lost or added between grblHAL and the motors. Measured over the run: longest
   sample interrupt 126 us of 200 us, step handler 73 us, no missed samples, no step rate
