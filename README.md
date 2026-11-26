@@ -47,7 +47,7 @@ gearboxes, 3200 steps/rev):
 - Worst case: X, Y, Z and A together at the 200 kHz step rate limit, one CCIO-8 board and a
   Telnet status flood: longest sample interrupt 165 us of 200 us (step handler 104 us), exact
   step counts on all four axes, no missed samples. With 4 axes and no CCIO-8: 149 us; 2 axes:
-  126 us. Each further CCIO-8 board adds about 10 us (measured with one).
+  126 us. One CCIO-8 board added about 10 us; more boards not measured.
 - Telnet and WebSocket at idle: 10,000 status reports in 30 s over Telnet, about 3 ms round
   trip, sample interrupt 50 us, no missed samples.
 
