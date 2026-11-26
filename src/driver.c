@@ -699,6 +699,74 @@ static coolant_state_t coolantGetState (void)
     return coolant;
 }
 
+/* $PINS: the connectors in use, with their ClearCore labels */
+
+typedef struct {
+    pin_function_t function;
+    pin_group_t group;
+    const char *port;
+    uint8_t pin;
+    bool output;
+    const char *description;
+} board_pin_t;
+
+static const board_pin_t board_pins[] = {
+    { Output_StepX, PinGroup_StepperStep, "M-", 0, true, "step (B)" },
+    { Output_DirX, PinGroup_StepperDir, "M-", 0, true, "direction (A)" },
+    { Output_StepperEnableX, PinGroup_StepperEnable, "M-", 0, true, "enable" },
+    { Input_MotorFaultX, PinGroup_Motor_Fault, "M-", 0, false, "HLFB" },
+    { Output_StepY, PinGroup_StepperStep, "M-", 1, true, "step (B)" },
+    { Output_DirY, PinGroup_StepperDir, "M-", 1, true, "direction (A)" },
+    { Output_StepperEnableY, PinGroup_StepperEnable, "M-", 1, true, "enable" },
+    { Input_MotorFaultY, PinGroup_Motor_Fault, "M-", 1, false, "HLFB" },
+    { Output_StepZ, PinGroup_StepperStep, "M-", 2, true, "step (B)" },
+    { Output_DirZ, PinGroup_StepperDir, "M-", 2, true, "direction (A)" },
+    { Output_StepperEnableZ, PinGroup_StepperEnable, "M-", 2, true, "enable" },
+    { Input_MotorFaultZ, PinGroup_Motor_Fault, "M-", 2, false, "HLFB" },
+#if N_AXIS > 3
+    { Output_StepA, PinGroup_StepperStep, "M-", 3, true, "step (B)" },
+    { Output_DirA, PinGroup_StepperDir, "M-", 3, true, "direction (A)" },
+    { Output_StepperEnableA, PinGroup_StepperEnable, "M-", 3, true, "enable" },
+    { Input_MotorFaultA, PinGroup_Motor_Fault, "M-", 3, false, "HLFB" },
+    { Input_LimitA, PinGroup_Limit, "IO-", 5, false, NULL },
+#endif
+    { Input_LimitX, PinGroup_Limit, "DI-", 6, false, NULL },
+    { Input_LimitY, PinGroup_Limit, "DI-", 7, false, NULL },
+    { Input_LimitZ, PinGroup_Limit, "DI-", 8, false, NULL },
+    { Input_EStop, PinGroup_Control, "A-", 9, false, "normally closed" },
+    { Input_Probe, PinGroup_Probe, "A-", 10, false, NULL },
+    { Input_FeedHold, PinGroup_Control, "A-", 11, false, NULL },
+    { Input_CycleStart, PinGroup_Control, "A-", 12, false, NULL },
+    { Output_SpindlePWM, PinGroup_SpindlePWM, "IO-", 0, true, "speed, 4-20 mA" },
+    { Output_SpindleOn, PinGroup_SpindleControl, "IO-", 1, true, NULL },
+    { Output_SpindleDir, PinGroup_SpindleControl, "IO-", 2, true, NULL },
+    { Output_CoolantFlood, PinGroup_Coolant, "IO-", 3, true, NULL },
+    { Output_CoolantMist, PinGroup_Coolant, "IO-", 4, true, NULL }
+};
+
+static void enumerate_pins (bool low_level, pin_info_ptr pin_info, void *data)
+{
+    static xbar_t pin;
+    uint32_t id = 0;
+
+    for(uint_fast8_t i = 0; i < sizeof(board_pins) / sizeof(board_pins[0]); i++) {
+        memset(&pin, 0, sizeof(pin));
+        pin.id = id++;
+        pin.function = board_pins[i].function;
+        pin.group = board_pins[i].group;
+        pin.port = (void *)board_pins[i].port;
+        pin.pin = board_pins[i].pin;
+        pin.description = board_pins[i].description;
+        pin.mode.input = !board_pins[i].output;
+        pin.mode.output = board_pins[i].output;
+        pin.mode.pwm = board_pins[i].group == PinGroup_SpindlePWM;
+        pin_info(&pin, data);
+    }
+#if CCIO_ENABLE
+    ccio_enumerate_pins(pin_info, data, &id);
+#endif
+}
+
 /* Setup */
 
 static void settings_changed (settings_t *settings, settings_changed_flags_t changed)
@@ -748,6 +816,7 @@ bool driver_init (void)
     hal.delay_ms = driver_delay_ms;
     hal.get_elapsed_ticks = get_elapsed_ticks;
     hal.get_micros = get_micros;
+    hal.enumerate_pins = enumerate_pins;
 
     grbl.on_settings_changed = settings_changed;
 

@@ -301,6 +301,38 @@ void ccio_init (void)
     task_add_delayed(link_poll, NULL, 100);
 }
 
+// $PINS: the CCIO-8 pins in use, as "CCIO<board>-<pin>".
+void ccio_enumerate_pins (pin_info_ptr pin_info, void *data, uint32_t *id)
+{
+    static const char *port[CCIO_BOARDS_MAX] = { "CCIO1-", "CCIO2-", "CCIO3-", "CCIO4-", "CCIO5-", "CCIO6-", "CCIO7-", "CCIO8-" };
+    static xbar_t pin;
+    uint_fast8_t i;
+
+    for(i = 0; i < digital.in.n_ports; i++) {
+        memset(&pin, 0, sizeof(pin));
+        pin.id = (*id)++;
+        pin.function = (pin_function_t)(Input_Aux0 + i);
+        pin.group = PinGroup_AuxInput;
+        pin.port = (void *)port[in_pin[i] / 8];
+        pin.pin = in_pin[i] % 8;
+        pin.description = in_descr[i];
+        pin.mode.input = On;
+        pin_info(&pin, data);
+    }
+
+    for(i = 0; i < digital.out.n_ports; i++) {
+        memset(&pin, 0, sizeof(pin));
+        pin.id = (*id)++;
+        pin.function = (pin_function_t)(Output_Aux0 + i);
+        pin.group = PinGroup_AuxOutput;
+        pin.port = (void *)port[out_pin[i] / 8];
+        pin.pin = out_pin[i] % 8;
+        pin.description = out_descr[i];
+        pin.mode.output = On;
+        pin_info(&pin, data);
+    }
+}
+
 uint8_t ccio_boards (void)
 {
     return boards;

@@ -157,6 +157,7 @@ off value, 4 mA by default.
   upper flash bank (`BANK`). Then per motor: steps sent, enable (`E`) and HLFB (`H`).
 - `$CCPTR` lists the `hal` and `grbl` function pointers that point into the upper flash bank:
   none of them may be called from an interrupt.
+- `$PINS` lists every connector in use with its ClearCore label (M-0, DI-6, IO-0, CCIO1-0, ...).
 
 ## Building
 
