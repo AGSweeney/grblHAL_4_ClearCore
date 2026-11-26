@@ -25,7 +25,7 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | Limits, homing, probe, feed hold, cycle start | Built, not yet tested on hardware |
 | Spindle (4-20 mA speed, enable, direction), coolant | Built, not yet tested on hardware |
 | Auxiliary I/O (M62-M66) | Not yet |
-| Ethernet: Telnet, WebSocket | Works with DHCP, tested at idle |
+| Ethernet: Telnet, WebSocket | Works with DHCP, tested with gSender during motion |
 | 4th axis (M3) | Builds with `N_AXIS 4`, untested |
 
 What has been checked on hardware, with two ClearPath-SD motors on M0 and M1 (uncoupled, 5:1
@@ -38,9 +38,16 @@ gearboxes, 3200 steps/rev):
 - X and Y together at 2000 rpm and 100 rev/s^2, then 17 minutes of random lines, circles and
   feed holds, with exact step counts, no missed samples and no upper flash bank access from
   interrupts, while flash was being erased and written every second.
+- A 5166-move laser vector program (89 contours, mostly short G1 segments, 363 in of path),
+  streamed by gSender over Ethernet (Telnet) at up to 3750 motor rpm and 2500 rev/s^2 (the
+  200 kHz step rate limit): both ClearPath motors were back at position 0 in MSP at the end,
+  so no step was lost or added between grblHAL and the motors. Measured over the run: longest
+  sample interrupt 126 us of 200 us, step handler 73 us, no missed samples, no step rate
+  overruns, no upper flash bank access from interrupts.
+- Telnet and WebSocket at idle: 10,000 status reports in 30 s over Telnet, about 3 ms round
+  trip, sample interrupt 50 us, no missed samples.
 
-Not measured: step pulse width and timing at the connector (no oscilloscope yet), and the
-step count received by the motor (MSP).
+Not measured: step pulse width and timing at the connector (no oscilloscope yet).
 
 ## How step output works
 
