@@ -45,10 +45,25 @@ step count received by the motor (MSP).
 
 grblHAL normally runs a timer interrupt for each step. Here its step interrupt routine is
 instead run from the library's 5 kHz sample interrupt, as many times as step events are due
-in that 200 us sample, and the net steps per axis go to the library's external step mode
-(`MotorDriver::SetExternalSteps`). The library then sends them as a burst at its step clock,
-keeping direction changes clear of pulses. This is the way ClearCore drives ClearPath-SD
-motors anyway, and needs no change to the grblHAL core or the library.
+in that 200 us sample, and the net steps per axis go to the library's external step mode.
+The library then sends them as a burst at its step clock, keeping direction changes clear of
+pulses, through the same hardware path that Teknic's own moves use for ClearPath-SD motors.
+
+This depends on two additions in the
+[Enhanced ClearCore Library](https://github.com/AGSweeney/EnhancedClearCoreLibrary) that the
+original Teknic library does not have (see its `MODIFICATIONS.md`, sections 8 and 9):
+
+- `SysMgr.SampleCallbackSet()`: runs an application function in the sample interrupt, just
+  before the connectors are refreshed. The driver's `sample_handler()` runs from it.
+- `MotorDriver::ExternalStepMode()` and `SetExternalSteps()`: the application supplies each
+  motor's steps for every sample, instead of the library's own step generator profiling a
+  move. Steps over the per-sample maximum are carried, and a reversal waits until no pulses
+  are in flight. Used for M0-M2 (`clearcore_shim.cpp`).
+
+The stock library can only be given whole moves (`Move()`, `MoveVelocity()`), so this driver
+does not build or run with it. No change to the grblHAL core or to the library is needed.
+After updating the library submodule, run `tools/servo_test.py`: these two features carry
+every step.
 
 Consequences:
 
