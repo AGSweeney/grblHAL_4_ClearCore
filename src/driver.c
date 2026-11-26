@@ -644,6 +644,9 @@ static void spindle_set_state_ (spindle_ptrs_t *spindle, spindle_state_t state, 
 {
     if(!state.on) {
         spindle_out(spindle, false);
+        // Direction off too: nothing stays on when the spindle is stopped (M3/M4 set it again
+        // before enabling).
+        spindle_dir(spindle, false);
         spindle_current(spindle->context.pwm->off_value);
     } else {
         spindle_dir(spindle, state.ccw);
