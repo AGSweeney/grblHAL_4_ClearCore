@@ -44,5 +44,10 @@ add_library(lwip STATIC ${LW_SRC} ${LW}/src/netif/ethernet.c ${LW}/src/api/err.c
 # Options over the library's lwipopts.h, for the Telnet and WebSocket servers: a larger heap for
 # TCP send data (4 KB by default) and the DHCP hostname. Applied to every user of lwIP.
 target_compile_definitions(lwip PUBLIC MEM_SIZE=16384 MEMP_NUM_TCP_SEG=32 LWIP_NETIF_HOSTNAME=1)
+# TCP keepalive: the Telnet and WebSocket servers take one client each and only enable keepalive when
+# lwIP has it. Without it a client that disappears without closing (PC asleep, network drop, crashed
+# sender) holds the server until the board is reset. Probes after 10 s idle, every 2 s, 3 tries.
+target_compile_definitions(lwip PUBLIC LWIP_TCP_KEEPALIVE=1 TCP_KEEPIDLE_DEFAULT=10000UL
+  TCP_KEEPINTVL_DEFAULT=2000UL TCP_KEEPCNT_DEFAULT=3U)
 target_link_libraries(lwip PUBLIC clearcore)
 target_link_libraries(clearcore PUBLIC lwip)
