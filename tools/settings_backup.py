@@ -73,9 +73,11 @@ if mode == "restore":
             r = cmd(f"${k}={v}", 2)
             if "ok" not in r:
                 failed.append((k, v, r.strip()))
+    have_o = offsets(cmd("$#"))
     cmd("G21")
     for i, name in enumerate(["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"], start=1):
-        if name in want_o:
+        same = name in have_o and [round(x, 3) for x in want_o.get(name, [])] == [round(x, 3) for x in have_o[name][:len(want_o.get(name, []))]]             and not any(abs(x) > 1e-9 for x in have_o[name][len(want_o.get(name, [])):])
+        if name in want_o and not same:  # G10 is refused in alarm state: only write what differs
             axes = "".join(f"{a}{x:.4f}" for a, x in zip("XYZABC", want_o[name]))
             r = cmd(f"G10 L2 P{i} {axes}")
             if "ok" not in r:
