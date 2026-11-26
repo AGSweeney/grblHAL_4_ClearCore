@@ -103,8 +103,8 @@ Telnet and WebSocket each take one client at a time: a second connection is refu
 open. TCP keepalive (probes after 10 s idle, every 2 s, 3 tries) drops a client that has gone away
 without closing, such as a PC that went to sleep, so that a sender can connect again. Tested: with
 the path to the client cut and the ClearCore's own link up, the client was dropped after about 12 s
-and a new connection was accepted; when the ClearCore's link goes down, the client is dropped at
-once.
+and a new connection was accepted. When the ClearCore's own link goes down the client is dropped
+too (tested, time not measured).
 
 All lwIP processing runs in the foreground every millisecond; the library's Ethernet interrupt
 only flags received frames. `tools/net_test.py <ip>` checks both servers with read-only commands.
