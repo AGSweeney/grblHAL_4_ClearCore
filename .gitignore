@@ -7,3 +7,4 @@ CMakeUserPresets.json
 /dist/
 *.uf2
 __pycache__/
+!/bin/*.uf2

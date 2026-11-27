@@ -211,6 +211,10 @@ at 0x4000, and `blink.bin`, a toolchain check that drives no outputs. Machine op
 
 Each build also writes `grblHAL.uf2` (same format as Teknic's `uf2-builder`).
 
+A prebuilt image is in `bin/grblHAL_4_ClearCore.uf2`: the default configuration (4 axes, 16 tools),
+built from the commit that adds or updates it (SHA-256 `1adfba90851d5562f675fc984eb2216e48f7f58745646f9aa16842aa500ac7e1`). It is
+the firmware that was tested on the bench board.
+
 Flash layout: settings are kept in the top 8 KB block (0x7E000) of the upper flash bank. While
 flash is erased or written, code and constants in that bank cannot be read, so everything that
 runs in interrupts is placed in the lower bank (vectors, the library, the grblHAL functions
