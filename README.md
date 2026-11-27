@@ -8,9 +8,10 @@ which provides the board support, the motor connector step output, USB and Ether
 Primary target: ClearPath-SD servos on the M-connectors.
 
 > [!WARNING]
-> **Early development, not for production machines.** Limits, homing, probe, spindle and
-> coolant are not implemented yet. The E-stop input is a firmware stop, not a safety
-> function: always have an E-stop that removes motor power.
+> **Early development, tested on a bench board only, not for production machines.** Every
+> input and output is implemented and tested on the bench (see Status), but the driver has not
+> run a real machine yet. The E-stop input is a firmware stop, not a safety function: always
+> have an E-stop that removes motor power.
 
 ## Status
 
@@ -19,14 +20,15 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | grblHAL core (build 20261123, HAL 10) | Runs |
 | USB serial (CDC) | Works, flow control and realtime commands tested |
 | Settings | Stored in flash, kept over power cycle and reflash |
-| Step output, M0-M2 (X, Y, Z) | Works, up to 200 kHz per axis (see the step rate limit below) |
+| Step output, M0-M3 (X, Y, Z, A) | Works, up to 200 kHz per axis (see the step rate limit below) |
 | Motor enable, HLFB readiness and fault (`$744`) | Works, tested with ClearPath-SD |
 | E-stop input, A-9 | Works, tested idle and in motion |
 | Limits, homing, probe, feed hold, cycle start | Tested: homing on X (`$HX`, DI-6) and on Y (`$H` with Y in the first homing cycle, DI-7) with a normally-closed proximity sensor (`$5` inverted); probe (A-10, G38.2) with the same sensor (`$6` inverted), see below; A limit (IO-5); feed hold (A-11) and cycle start (A-12) during a move, which completed exactly; Z limit (DI-8). All inputs tested |
-| Spindle (4-20 mA speed, enable, direction), coolant | Tested: IO-1 to IO-4 follow M3/M4/M5/M7/M8/M9 (LEDs), IO-0 current follows the speed (mA meter) |
+| Spindle (4-20 mA speed, enable, direction), coolant | Tested: IO-1 to IO-4 follow M3/M4/M5/M7/M8/M9 (LEDs), IO-0 current follows the speed (mA meter), enable and direction both off after M5 |
+| Tool table (16 tools: `G43 H`, `G10 L1` length and radius) | Tested: length and radius written with `G10 L1` and read back with `$#` (stored in flash with the settings) |
 | CCIO-8 expansion (aux I/O, M62-M66) | Tested with one board: inputs, outputs, link loss and recovery |
 | Ethernet: Telnet, WebSocket | Works with DHCP, tested with gSender during motion |
-| 4th axis A (M3) | Built by default; enables, no motion tested yet |
+| 4th axis A (M3) | Built by default; exact step counts at 200 kHz with the other axes (below), not yet run with a motor |
 
 What has been checked on hardware, with two ClearPath-SD motors on M0 and M1 (uncoupled, 5:1
 gearboxes, 3200 steps/rev):
@@ -75,7 +77,7 @@ original Teknic library does not have (see its `MODIFICATIONS.md`, sections 8 an
 - `MotorDriver::ExternalStepMode()` and `SetExternalSteps()`: the application supplies each
   motor's steps for every sample, instead of the library's own step generator profiling a
   move. Steps over the per-sample maximum are carried, and a reversal waits until no pulses
-  are in flight. Used for M0-M2 (`clearcore_shim.cpp`).
+  are in flight. Used for M0-M3 (`clearcore_shim.cpp`).
 
 The stock library can only be given whole moves (`Move()`, `MoveVelocity()`), so this driver
 does not build or run with it. No change to the grblHAL core or to the library is needed.
@@ -140,7 +142,7 @@ code that the library leaves on the underglow LED.
 | Probe | A-10 |
 | Feed hold, cycle start | A-11, A-12 |
 | Spindle speed | IO-0: 4-20 mA (0-20 mA with `SPINDLE_CURRENT_MIN_UA 0`) |
-| Spindle enable, direction | IO-1, IO-2 (on = CCW) |
+| Spindle enable, direction | IO-1, IO-2 (on = CCW; both off when the spindle stops) |
 | Flood, mist coolant | IO-3, IO-4 |
 
 The ClearCore's inputs are active low: an input is active when it is pulled to ground (0 V), for
@@ -193,18 +195,21 @@ cmake --build --preset clearcore
 ```
 
 The tool table size is a CMake option, `-DN_TOOLS=16` by default (0 for none): it enables `G43 H`,
-`G10 L1` and the tool lines in `$#`. Like the axis count, changing it can reset settings.
+`G10 L1` and the tool lines in `$#`. Like the axis count, changing it can reset settings. Each tool
+has a length (`G10 L1 P<n> Z<z>`, used by `G43 H<n>`) and a radius (`G10 L1 P<n> R<r>`). grblHAL
+stores the radius but does not use it in motion (no G41/G42); senders can read it from `$#`.
 
 The number of axes is a CMake option, `-DN_AXIS=3` or `4` (default 4: A on M3). Whether A is
 rotary (degrees) or linear is a setting, `$376`. Changing the number of axes makes grblHAL reset
 all settings and offsets on the next boot: back them up first and restore them afterwards with
-`tools/settings_backup.py` (`backup`, `restore`, `verify`).
+`tools/settings_backup.py` (`backup`, `restore`, `verify`; settings, work offsets and the tool
+table).
 
 This builds `build/clearcore/grblHAL.bin`, linked to run after the ClearCore USB bootloader
 at 0x4000, and `blink.bin`, a toolchain check that drives no outputs. Machine options go in
 `my_machine.h`.
 
-Each build also writes `grblHAL.uf2` (same format as Teknic's `uf2-builder`) for local use: see Licence for why no images are published.
+Each build also writes `grblHAL.uf2` (same format as Teknic's `uf2-builder`).
 
 Flash layout: settings are kept in the top 8 KB block (0x7E000) of the upper flash bank. While
 flash is erased or written, code and constants in that bank cannot be read, so everything that
@@ -258,6 +263,6 @@ pyserial.
 GPL-3.0-or-later, see [COPYING](COPYING). The submodules keep their own licences: the
 grblHAL core is GPL-3.0-or-later, the ClearCore library MIT, lwIP BSD.
 
-The ClearCore library includes Microchip ASF code (USB and low-level drivers) whose licence
-limits its use to Microchip products. Whether that is compatible with distributing GPL
-binaries is unresolved, so no firmware binaries are published.
+The ClearCore library includes Microchip ASF code (USB and low-level drivers) licensed for use
+with Microchip devices. The ClearCore is built on one (the ATSAME53N19A), and firmware binaries
+are provided on that basis.
