@@ -3,8 +3,10 @@
 /.vs/
 *.user
 CMakeUserPresets.json
-.claude/settings.local.json
 /dist/
 *.uf2
 __pycache__/
 !/bin/*.uf2
+/.claude/
+/.codex/
+/.cursor/
