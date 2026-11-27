@@ -28,7 +28,7 @@ Primary target: ClearPath-SD servos on the M-connectors.
 | Tool table (16 tools: `G43 H`, `G10 L1` length and radius) | Tested: length and radius written with `G10 L1` and read back with `$#` (stored in flash with the settings) |
 | CCIO-8 expansion (aux I/O, M62-M66) | Tested with one board: inputs, outputs, link loss and recovery |
 | Ethernet: Telnet, WebSocket | Works with DHCP, tested with gSender during motion |
-| 4th axis A (M3) | Built by default; exact step counts at 200 kHz with the other axes (below), not yet run with a motor |
+| 4th axis A (M3) | Built by default; works, run with a ClearPath-SD motor on M3, exact step counts at 200 kHz with the other axes (below) |
 
 What has been checked on hardware, with two ClearPath-SD motors on M0 and M1 (uncoupled, 5:1
 gearboxes, 3200 steps/rev):
