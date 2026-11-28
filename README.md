@@ -1,64 +1,74 @@
-# grblHAL for Teknic ClearCore
+<p align="center">
+  <img src="assets/grblhal-clearcore-readme.png" alt="grblHAL for ClearCore logo" width="780">
+</p>
 
-A [grblHAL](https://github.com/grblHAL/core) driver for the
-[Teknic ClearCore](https://teknic.com/products/io-motion-controller/) industrial I/O and
-motion controller (Microchip ATSAME53N19A, Cortex-M4F at 120 MHz). It is built on the
-[Enhanced ClearCore Library](https://github.com/AGSweeney/EnhancedClearCoreLibrary),
-which provides the board support, the motor connector step output, USB and Ethernet.
-Primary target: ClearPath-SD servos on the M-connectors.
+# grblHAL for ClearCore
+
+**CNC motion control for Teknic ClearCore, powered by grblHAL.**
+
+This project brings the [grblHAL](https://github.com/grblHAL/core) G-code controller to the
+[Teknic ClearCore](https://teknic.com/products/io-motion-controller/). It connects grblHAL's
+planner and machine controls to ClearCore's motor connectors, onboard I/O, USB and Ethernet.
+The primary target is ClearPath-SD step-and-direction servos. It is an independent driver,
+built on the [Enhanced ClearCore Library](https://github.com/AGSweeney/EnhancedClearCoreLibrary).
 
 > [!WARNING]
-> **Early development, tested on a bench board only, not for production machines.** Every
-> input and output is implemented and tested on the bench (see Status), but the driver has not
-> run a real machine yet. The E-stop input is a firmware stop, not a safety function: always
-> have an E-stop that removes motor power.
+> **Bench-tested firmware, not yet validated on a machine.** The tests below used a ClearCore
+> and ClearPath motors without a machine load. The A-9 E-stop input stops motion in firmware;
+> it is not a safety-rated E-stop. A machine needs an independent circuit that removes motor power.
 
-## Status
+## What it provides
 
-| Area | State |
-|------|-------|
-| grblHAL core (build 20261123, HAL 10) | Runs |
-| USB serial (CDC) | Works, flow control and realtime commands tested |
-| Settings | Stored in flash, kept over power cycle and reflash |
-| Step output, M0-M3 (X, Y, Z, A) | Works, up to 200 kHz per axis (see the step rate limit below) |
-| Motor enable, HLFB readiness and fault (`$744`) | Works, tested with ClearPath-SD |
-| E-stop input, A-9 | Works, tested idle and in motion |
-| Limits, homing, probe, feed hold, cycle start | Tested: homing on X (`$HX`, DI-6) and on Y (`$H` with Y in the first homing cycle, DI-7) with a normally-closed proximity sensor (`$5` inverted); probe (A-10, G38.2) with the same sensor (`$6` inverted), see below; A limit (IO-5); feed hold (A-11) and cycle start (A-12) during a move, which completed exactly; Z limit (DI-8). All inputs tested |
-| Spindle (4-20 mA speed, enable, direction), coolant | Tested: IO-1 to IO-4 follow M3/M4/M5/M7/M8/M9 (LEDs), IO-0 current follows the speed (mA meter), enable and direction both off after M5 |
-| Tool table (16 tools: `G43 H`, `G10 L1` length and radius) | Tested: length and radius written with `G10 L1` and read back with `$#` (stored in flash with the settings) |
-| CCIO-8 expansion (aux I/O, M62-M66) | Tested with one board: inputs, outputs, link loss and recovery |
-| Ethernet: Telnet, WebSocket | Works with DHCP, tested with gSender during motion |
-| 4th axis A (M3) | Built by default; works, run with a ClearPath-SD motor on M3, exact step counts at 200 kHz with the other axes (below) |
+| Capability | Implementation |
+|---|---|
+| Motion | X/Y/Z/A on M0-M3, with 3- or 4-axis builds; ClearPath-SD enable and optional HLFB fault monitoring |
+| Machine I/O | Limits and homing, probe, feed hold, cycle start, E-stop, spindle control and coolant |
+| Connections | USB CDC serial, Ethernet Telnet and WebSocket; DHCP by default |
+| Expansion | Up to eight CCIO-8 boards for auxiliary inputs and outputs, including `M62`-`M66` |
+| Persistent data | Flash-backed settings, work offsets and a 16-tool table by default |
+| Diagnostics | `$CCSTAT` timing and step counters, `$PINS` connector map and flash-bank checks |
 
-What has been checked on hardware, with two ClearPath-SD motors on M0 and M1 (uncoupled, 5:1
-gearboxes, 3200 steps/rev):
+The firmware keeps grblHAL's G-code and settings interface. The grblHAL core, networking
+plugin and Enhanced ClearCore Library are Git submodules; this repository supplies the
+ClearCore driver and integration.
 
-- grblHAL position agrees exactly with the steps the library sent: single, coordinated and
-  arc moves, random moves, one-step reversals, feed holds and jog cancels. A reset during
-  motion loses at most one step per axis, which the core flags as position lost.
-- Motors turned the commanded distance, by eye at the gearbox output.
-- X and Y together at 2000 rpm and 100 rev/s^2, then 17 minutes of random lines, circles and
-  feed holds, with exact step counts, no missed samples and no upper flash bank access from
-  interrupts, while flash was being erased and written every second.
-- A 5166-move laser vector program (89 contours, mostly short G1 segments, 363 in of path),
-  streamed by gSender over Ethernet at up to 3750 motor rpm and 2500 rev/s^2 (the
-  200 kHz step rate limit): both ClearPath motors were back at position 0 in MSP at the end,
-  so no step was lost or added between grblHAL and the motors. Measured over the run: longest
-  sample interrupt 126 us of 200 us, step handler 73 us, no missed samples, no step rate
-  overruns, no upper flash bank access from interrupts.
-- Worst case: X, Y, Z and A together at the 200 kHz step rate limit, one CCIO-8 board and a
-  Telnet status flood: longest sample interrupt 165 us of 200 us (step handler 104 us), exact
-  step counts on all four axes, no missed samples. With 4 axes and no CCIO-8: 149 us; 2 axes:
-  126 us. One CCIO-8 board added about 10 us; more boards not measured.
-- Probe (`G38.2`, normally-closed inductive sensor on A-10, a bolt on the motor as the target):
-  10 probes at F100 and 5 at F25 each repeated within 0.001 mm (one step is 0.00125 mm). The
-  trigger point was 0.020 mm later at F100 than at F25, a delay of about 16 ms of which the
-  firmware accounts for at most about 1 ms (200 us sampling plus the library's 600 us filter);
-  the rest is the sensor's response. Probe at a fixed feed rate.
-- Telnet and WebSocket at idle: 10,000 status reports in 30 s over Telnet, about 3 ms round
-  trip, sample interrupt 50 us, no missed samples.
+## Hardware status
 
-Not measured: step pulse width and timing at the connector (no oscilloscope yet).
+**What has been exercised:** all onboard inputs and outputs on a bench board; X and Y with
+ClearPath-SD motors on M0/M1; the A axis with a motor on M3; one CCIO-8 expansion board;
+USB and Ethernet streaming; settings persistence across power cycles and reflashes. Z step
+output and the four-axis step-clock load were tested, but a four-motor machine has not been
+run. Step pulse width and timing at the connector have not been measured with an oscilloscope.
+
+Selected measurements from the bench tests:
+
+- X/Y single-axis, coordinated, arc and random moves, one-step reversals, feed holds and jog
+  cancels matched the library's exact step counts. A reset during motion lost at most one
+  step per axis, and grblHAL flagged the position as lost.
+- A 5,166-move laser vector program streamed over Ethernet returned both ClearPath motors
+  to position zero in MSP. Peak motion was 3,750 motor rpm and 2,500 rev/s² at the 200 kHz
+  step-rate limit; no missed samples or step-rate overruns were recorded.
+- With all four axes at the 200 kHz step-rate limit, one CCIO-8 board and a Telnet status
+  flood, the longest sample interrupt was 165 µs of the 200 µs period. Step counts were
+  exact on all four axes, with no missed samples. More than one CCIO-8 board has not been
+  measured under this load.
+- Fifteen `G38.2` probes with an inductive sensor repeated within 0.001 mm at each feed
+  rate. The trigger position changed by 0.020 mm between F25 and F100, mostly due to
+  sensor response; probe at a fixed feed rate.
+
+These are bench observations, not machine accuracy or safety ratings. The practical step
+rate depends on the configured motor resolution and interrupt load. Monitor `$CCSTAT`
+(`LIB us`, `GAP us`, `MISS` and `OVR`) while qualifying a configuration.
+
+## Start here
+
+1. Read [Connections](#connections) and [Settings and behaviour specific to this driver](#settings-and-behaviour-specific-to-this-driver).
+2. [Build from source](#building) with the submodules and required toolchain.
+3. [Flash and run the non-motion checks](#flashing-and-testing) on a disconnected bench board.
+4. Configure the motor and I/O wiring, verify E-stop behavior, then run motion tests only in
+   a controlled bench setup.
+
+The detailed timing model, network behavior, pin map and test commands follow.
 
 ## How step output works
 
@@ -80,7 +90,8 @@ original Teknic library does not have (see its `MODIFICATIONS.md`, sections 8 an
   are in flight. Used for M0-M3 (`clearcore_shim.cpp`).
 
 The stock library can only be given whole moves (`Move()`, `MoveVelocity()`), so this driver
-does not build or run with it. No change to the grblHAL core or to the library is needed.
+does not build or run with it. No changes to the grblHAL core or to the enhanced library
+are required by this driver.
 After updating the library submodule, run `tools/servo_test.py`: these two features carry
 every step.
 
@@ -187,9 +198,10 @@ Requires:
 - Microchip Studio device packs SAME53_DFP 1.1.118 and CMSIS 4.5.0. The default location is
   `C:/Program Files (x86)/Atmel/Studio/7.0/packs`; set `ATMEL_PACKS` otherwise.
 
+From the root of a clone of this repository:
+
 ```
-git clone --recurse-submodules https://github.com/AGSweeney/grblHAL_4_ClearCore.git
-cd grblHAL_4_ClearCore
+git submodule update --init --recursive
 cmake --preset clearcore
 cmake --build --preset clearcore
 ```
