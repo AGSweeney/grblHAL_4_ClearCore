@@ -115,7 +115,14 @@ Ethernet uses the library's MAC, PHY, lwIP and network interface, and the grblHA
 plugin for the Telnet (port 23) and WebSocket (port 80) servers. DHCP by default: `$I` shows the
 address (`[IP:...]`). The network settings are `$70` (services), `$300` (hostname), `$301` (IP mode:
 0 static, 1 DHCP), `$302`-`$304` (static address, gateway, netmask), `$305` (Telnet port) and
-`$307` (WebSocket port); they take effect after a reset.
+`$307` (WebSocket port); they take effect after a hard reset.
+
+A sender can find an Ethernet-only board without opening the single-client Telnet stream.
+It sends `GRBLHAL_DISCOVER/1` to UDP port 27320 on the local network; this firmware replies
+`GRBLHAL_CLEARCORE/1 <telnet-port>` to the requester's UDP source port. The sender uses the
+reply's source IP as the board address. Discovery does not change settings or start motion.
+The request and reply are versioned; older firmware builds do not answer. Broadcast discovery
+normally stays within the local subnet, so a board across a router may need its address entered manually.
 
 Telnet and WebSocket each take one client at a time: a second connection is refused while one is
 open. TCP keepalive (probes after 10 s idle, every 2 s, 3 tries) drops a client that has gone away
@@ -224,8 +231,7 @@ at 0x4000, and `blink.bin`, a toolchain check that drives no outputs. Machine op
 Each build also writes `grblHAL.uf2` (same format as Teknic's `uf2-builder`).
 
 A prebuilt image is in `bin/grblHAL_4_ClearCore.uf2`: the default configuration (4 axes, 16 tools),
-built from the commit that adds or updates it (SHA-256 `1adfba90851d5562f675fc984eb2216e48f7f58745646f9aa16842aa500ac7e1`). It is
-the firmware that was tested on the bench board.
+built from the commit that adds or updates it (SHA-256 `51ae0eff67097fbeb74404d986a5f56bb634b391614631f81ec5b1403acac30a`).
 
 Flash layout: settings are kept in the top 8 KB block (0x7E000) of the upper flash bank. While
 flash is erased or written, code and constants in that bank cannot be read, so everything that

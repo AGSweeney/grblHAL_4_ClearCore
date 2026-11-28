@@ -34,6 +34,7 @@
 #include "lwip/netif.h"
 #include "lwip/dhcp.h"
 #include "lwip/timeouts.h"
+#include "lwip/udp.h"
 
 #include "grbl/report.h"
 #include "grbl/task.h"
@@ -50,6 +51,35 @@ static nvs_address_t nvs_address;
 static network_settings_t ethernet, network;
 static char netservices[NETWORK_SERVICES_LEN] = "";
 static network_flags_t network_status = {};
+
+// A read-only broadcast request lets an Ethernet-only sender find this board without
+// opening the single-client Telnet stream or changing grblHAL state.
+#define DISCOVERY_PORT 27320
+static const char discovery_request[] = "GRBLHAL_DISCOVER/1";
+
+static void discovery_recv (void *arg, struct udp_pcb *pcb, struct pbuf *request,
+                            const ip_addr_t *sender, u16_t port)
+{
+    char data[sizeof(discovery_request)] = {0};
+    if(request && network_status.link_up && network_status.ip_aquired &&
+       request->tot_len == sizeof(discovery_request) - 1 &&
+       pbuf_copy_partial(request, data, sizeof(discovery_request) - 1, 0) == sizeof(discovery_request) - 1 &&
+       memcmp(data, discovery_request, sizeof(discovery_request) - 1) == 0) {
+        char reply[48];
+        int length = snprintf(reply, sizeof(reply), "GRBLHAL_CLEARCORE/1 %u",
+                              network.services.telnet ? network.telnet_port : 0);
+        if(length > 0 && length < (int)sizeof(reply)) {
+            struct pbuf *response = pbuf_alloc(PBUF_TRANSPORT, (u16_t)length, PBUF_RAM);
+            if(response) {
+                memcpy(response->payload, reply, (size_t)length);
+                udp_sendto(pcb, response, sender, port);
+                pbuf_free(response);
+            }
+        }
+    }
+    if(request)
+        pbuf_free(request);
+}
 
 // lwIP time base (NO_SYS).
 u32_t sys_now (void)
@@ -210,6 +240,14 @@ bool enet_start (void)
         netif_set_hostname(netif, network.hostname);
 #endif
         netif_index_to_name(netif_get_index(netif), if_name);
+
+        struct udp_pcb *discovery = udp_new();
+        if(discovery) {
+            if(udp_bind(discovery, IP_ADDR_ANY, DISCOVERY_PORT) == ERR_OK)
+                udp_recv(discovery, discovery_recv, NULL);
+            else
+                udp_remove(discovery);
+        }
 
         network_status.interface_up = On;
         status_event_publish((network_flags_t){ .interface_up = On });
