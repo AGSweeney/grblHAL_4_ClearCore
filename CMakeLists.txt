@@ -36,12 +36,19 @@ clearcore_image(blink)
 # grblHAL
 include(grbl/CMakeLists.txt)
 include(networking/CMakeLists.txt)
-add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c src/nvs_flash.c src/enet.c src/ccio.c src/clearcore_shim.cpp)
+add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c src/nvs_flash.c src/enet.c src/ccio.c src/spindle_servo.c src/clearcore_shim.cpp)
 # AMASS is pointless when steps are output per sample. Idle lock 255: keep servos enabled.
 # Pulse width is set by the library; the core only uses the setting to limit the step rate.
 # Axes: 3 (X, Y, Z on M0-M2) or 4 (A on M3). Changing it resets the grblHAL settings and offsets.
 set(N_AXIS 4 CACHE STRING "Number of axes, 3 or 4")
 set_property(CACHE N_AXIS PROPERTY STRINGS 3 4)
+# Lathe: X on M0, Z on M1, the spindle is a ClearPath-SD servo on M2 (src/spindle_servo.c), Y has no
+# motor, lathe mode by default. Forces 3 axes; switching resets the grblHAL settings.
+option(LATHE "Lathe build: servo spindle on M2" OFF)
+if(LATHE)
+  set(N_AXIS 3) # Shadows the cache value for this build only.
+  target_compile_definitions(grblHAL PRIVATE LATHE_SPINDLE=1 DEFAULT_LATHE_MODE=1)
+endif()
 target_compile_definitions(grblHAL PRIVATE N_AXIS=${N_AXIS})
 # Tool table (G43 H, G10 L1, $TT), stored with the settings. Changing it can reset the driver and
 # plugin settings: back them up first (tools/settings_backup.py).
@@ -58,7 +65,7 @@ if(Python3_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_banks.py $<TARGET_FILE:grblHAL> ${OBJDUMP}
     COMMENT "Checking that interrupt code is in the lower flash bank")
 endif()
-set_source_files_properties(grbl/stepper.c src/driver.c src/step_clock.c src/usb_stream.c src/clearcore_shim.cpp
+set_source_files_properties(grbl/stepper.c src/driver.c src/step_clock.c src/usb_stream.c src/spindle_servo.c src/clearcore_shim.cpp
   PROPERTIES COMPILE_OPTIONS -O2)
 # UsbManager.h needs the library's internal USB headers; keep them away from the C sources.
 set_source_files_properties(src/clearcore_shim.cpp PROPERTIES INCLUDE_DIRECTORIES

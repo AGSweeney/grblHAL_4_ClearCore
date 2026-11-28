@@ -1,0 +1,39 @@
+/*
+  spindle_servo.h - ClearPath-SD servo spindle on M-2 (lathe build)
+
+  Part of grblHAL driver for Teknic ClearCore
+
+  Copyright (c) 2026 Adam G. Sweeney
+
+  GPL-3.0-or-later, see COPYING.
+*/
+
+#pragma once
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#define SPINDLE_SERVO_MOTOR 2 // M-2
+
+// driver_init, after the other NVS allocations: settings $458/$459 and the spindle.
+void spindle_servo_init (void);
+// Foreground: recompute the ramp and speed limits from the settings.
+void spindle_servo_settings_changed (void);
+
+// Sample interrupt, once per sample: steps for M-2 in this sample (before direction invert).
+// The speed is held at zero while the motor is not enabled.
+int32_t spindle_servo_sample (bool motor_enabled);
+// Sample interrupt: the E-stop became active. Ramps to zero, start requests are ignored until
+// spindle_servo_estop_clear().
+void spindle_servo_estop (void);
+void spindle_servo_estop_clear (void);
+bool spindle_servo_stopped (void);       // Speed is zero.
+uint32_t spindle_servo_stop_samples (void); // Samples a ramp from the maximum speed to zero takes.
+
+// Provided by driver.c: enables or disables M-2. Enabling is refused while the E-stop is active.
+void driver_spindle_motor_enable (bool on);
+
+// $CCSTAT
+int64_t spindle_servo_position (void);   // Steps sent since power-up.
+float spindle_servo_rpm (void);          // Present (ramped) speed, signed: negative is CCW.
+float spindle_servo_target_rpm (void);   // Signed.

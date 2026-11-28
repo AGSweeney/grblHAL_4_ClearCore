@@ -30,6 +30,9 @@
 #if CCIO_ENABLE
 #include "ccio.h"
 #endif
+#if LATHE_SPINDLE
+#include "spindle_servo.h"
+#endif
 #include "grbl/state_machine.h"
 #include "grbl/task.h"
 
@@ -39,6 +42,22 @@
 #define READY_TIMEOUT  (CC_SAMPLE_HZ * 10) // Maximum wait for motors before motion: 10 s
 #define US_PER_SAMPLE  (1000000UL / CC_SAMPLE_HZ)
 #define SAMPLES_PER_MS (CC_SAMPLE_HZ / 1000)
+
+// Axis to motor connector (M-0..M-3), -1: no motor.
+#if LATHE_SPINDLE
+#if N_AXIS != 3
+#error "Lathe build: N_AXIS must be 3 (X on M-0, Z on M-1, Y has no motor; the spindle is on M-2)"
+#endif
+static const int8_t axis_motor[N_AXIS] = { 0, -1, 1 };
+#define N_MOTORS 3
+#else
+static const int8_t axis_motor[N_AXIS] = { 0, 1, 2
+#if N_AXIS > 3
+    , 3
+#endif
+};
+#define N_MOTORS N_AXIS
+#endif
 
 static bool IOInitDone = false;
 static volatile uint32_t elapsed_ms = 0;
@@ -77,7 +96,8 @@ static void motor_enable (uint_fast8_t idx, bool on)
     }
     __set_PRIMASK(primask);
 
-    cc_motor_enable(idx, on); // Enables interrupts.
+    if(axis_motor[idx] >= 0)
+        cc_motor_enable(axis_motor[idx], on); // Enables interrupts.
 }
 
 static void inputs_poll (void);
@@ -91,7 +111,9 @@ static bool motors_ready (void)
 
     do {
         idx--;
-        if(!cc_motor_enabled(idx) || (bit_istrue(settings.motor_fault_enable.mask, bit(idx)) && bit_isfalse(motor_ready.bits, bit(idx))))
+        if(axis_motor[idx] < 0)
+            continue;
+        if(!cc_motor_enabled(axis_motor[idx]) || (bit_istrue(settings.motor_fault_enable.mask, bit(idx)) && bit_isfalse(motor_ready.bits, bit(idx))))
             return false;
     } while(idx);
 
@@ -115,11 +137,16 @@ static void motors_poll (void)
     do {
         idx--;
 
-        bool enabled = cc_motor_enabled(idx),
+        int8_t motor = axis_motor[idx];
+
+        if(motor < 0)
+            continue;
+
+        bool enabled = cc_motor_enabled(motor),
              monitored = bit_istrue(settings.motor_fault_enable.mask, bit(idx)),
              requested = bit_istrue(motor_request.bits, bit(idx)),
              was_ready = bit_istrue(motor_ready.bits, bit(idx)),
-             good = enabled && (!monitored || cc_motor_hlfb(idx));
+             good = enabled && (!monitored || cc_motor_hlfb(motor));
 
         if(!requested || !monitored || good == was_ready)
             count[idx] = 0;
@@ -166,8 +193,14 @@ static void estop_event (void)
         hal.control.interrupt_callback(hal.control.get_state());
 }
 
+#if LATHE_SPINDLE
+static volatile uint32_t spindle_stop_timeout = 0; // Samples left for the spindle E-stop ramp, 0 when done.
+#endif
+
 // Steps stop in this sample, the motors hold and are then disabled, also when the circuit is
 // closed again before that. The core latches the alarm.
+// Lathe build: the spindle ramps down at its acceleration and M-2 is then disabled, or after the
+// ramp time plus a second if it has not stopped by then (stop category 1).
 static void estop_poll (void)
 {
     bool active = estop_input();
@@ -178,9 +211,22 @@ static void estop_poll (void)
             estop_hold = ESTOP_HOLD;
             step_clock_stop();
             wait_ready = false;
+#if LATHE_SPINDLE
+            spindle_servo_estop();
+            spindle_stop_timeout = spindle_servo_stop_samples() + CC_SAMPLE_HZ;
+#endif
             estop_event();
         }
     }
+
+#if LATHE_SPINDLE
+    if(spindle_stop_timeout && (spindle_servo_stopped() || --spindle_stop_timeout == 0)) {
+        spindle_stop_timeout = 0;
+        cc_motor_enable(SPINDLE_SERVO_MOTOR, false);
+    }
+    if(!estop && !estop_hold && !spindle_stop_timeout)
+        spindle_servo_estop_clear();
+#endif
 
     // The core may have lost the event to a reset in progress: it must not be left running.
     if(estop_hold == 1 && !(state_get() & (STATE_ALARM|STATE_ESTOP)))
@@ -200,11 +246,28 @@ static void steps_output (void)
 
     do {
         idx--;
-        int32_t steps = step_clock_take(idx);
-        if(steps)
-            cc_motor_steps(idx, bit_istrue(settings.steppers.dir_invert.bits, bit(idx)) ? -steps : steps);
+        int32_t steps = step_clock_take(idx); // Also taken for an axis without a motor, to clear it.
+        if(steps && axis_motor[idx] >= 0)
+            cc_motor_steps(axis_motor[idx], bit_istrue(settings.steppers.dir_invert.bits, bit(idx)) ? -steps : steps);
     } while(idx);
+
+#if LATHE_SPINDLE
+    int32_t steps = spindle_servo_sample(cc_motor_enabled(SPINDLE_SERVO_MOTOR));
+    if(steps)
+        cc_motor_steps(SPINDLE_SERVO_MOTOR, steps);
+#endif
 }
+
+#if LATHE_SPINDLE
+// Foreground. Enabling is refused during the E-stop and its spindle ramp.
+void driver_spindle_motor_enable (bool on)
+{
+    if(on && (estop || estop_hold || spindle_stop_timeout))
+        return;
+
+    cc_motor_enable(SPINDLE_SERVO_MOTOR, on);
+}
+#endif
 
 // 5 kHz, from the TCC0 ISR just before the library refreshes the connectors.
 static void sample_handler (void)
@@ -499,7 +562,7 @@ static status_code_t report_stats (sys_state_t state, char *args)
     hal.stream.write(uitoa(isr_events_max));
     hal.stream.write("|OVR=");
     hal.stream.write(uitoa(step_clock_overruns()));
-    for(idx = 0; idx < N_AXIS; idx++) {
+    for(idx = 0; idx < N_MOTORS; idx++) {
         int32_t position = cc_motor_position(idx);
         hal.stream.write("|M");
         hal.stream.write(uitoa(idx));
@@ -529,6 +592,17 @@ static status_code_t report_stats (sys_state_t state, char *args)
     hal.stream.write(ccio_boards() ? (cc_ccio_link_ok() ? ",ok" : ",broken") : "");
 #endif
     hal.stream.write(estop ? "|ESTOP" : "");
+#if LATHE_SPINDLE
+    int64_t sp = spindle_servo_position();
+    hal.stream.write("|SP rpm=");
+    hal.stream.write(ftoa(spindle_servo_rpm(), 1));
+    hal.stream.write(",target=");
+    hal.stream.write(ftoa(spindle_servo_target_rpm(), 1));
+    hal.stream.write(",steps=");
+    hal.stream.write(sp < 0 ? "-" : "");
+    hal.stream.write(uitoa((uint32_t)(sp < 0 ? -sp : sp))); // Low 32 bits: enough for a bench check.
+    hal.stream.write(spindle_stop_timeout ? ",ramp" : "");
+#endif
     hal.stream.write("]" ASCII_EOL);
     isr_cycles_max = isr_events_max = sample_isr_max = sample_interval_max = 0;
 
@@ -597,6 +671,8 @@ static void inputs_poll (void)
         hal.control.interrupt_callback(control);
     control_prev = events;
 }
+
+#if !LATHE_SPINDLE // The lathe build has the servo spindle on M-2 instead (spindle_servo.c).
 
 /* Spindle: speed as a 4-20 mA (or 0-20 mA) reference on IO-0, using the core's PWM spindle
    calculations with a 4096 step range. Enable IO-1, direction IO-2. */
@@ -685,6 +761,8 @@ static bool spindle_config (spindle_ptrs_t *spindle)
 
 static spindle_id_t spindle_id = -1;
 
+#endif // !LATHE_SPINDLE
+
 /* Coolant: IO-3 flood, IO-4 mist */
 
 static coolant_state_t coolant = {0};
@@ -714,6 +792,25 @@ typedef struct {
 } board_pin_t;
 
 static const board_pin_t board_pins[] = {
+#if LATHE_SPINDLE
+    { Output_StepX, PinGroup_StepperStep, "M-", 0, true, "step (B)" },
+    { Output_DirX, PinGroup_StepperDir, "M-", 0, true, "direction (A)" },
+    { Output_StepperEnableX, PinGroup_StepperEnable, "M-", 0, true, "enable" },
+    { Input_MotorFaultX, PinGroup_Motor_Fault, "M-", 0, false, "HLFB" },
+    { Output_StepZ, PinGroup_StepperStep, "M-", 1, true, "step (B)" },
+    { Output_DirZ, PinGroup_StepperDir, "M-", 1, true, "direction (A)" },
+    { Output_StepperEnableZ, PinGroup_StepperEnable, "M-", 1, true, "enable" },
+    { Input_MotorFaultZ, PinGroup_Motor_Fault, "M-", 1, false, "HLFB" },
+    { Output_SpindleOn, PinGroup_SpindleControl, "M-", 2, true, "servo spindle step, direction, enable" },
+    { Input_LimitX, PinGroup_Limit, "DI-", 6, false, NULL },
+    { Input_LimitZ, PinGroup_Limit, "DI-", 8, false, NULL },
+    { Input_EStop, PinGroup_Control, "A-", 9, false, "normally closed" },
+    { Input_Probe, PinGroup_Probe, "A-", 10, false, NULL },
+    { Input_FeedHold, PinGroup_Control, "A-", 11, false, NULL },
+    { Input_CycleStart, PinGroup_Control, "A-", 12, false, NULL },
+    { Output_CoolantFlood, PinGroup_Coolant, "IO-", 3, true, NULL },
+    { Output_CoolantMist, PinGroup_Coolant, "IO-", 4, true, NULL }
+#else
     { Output_StepX, PinGroup_StepperStep, "M-", 0, true, "step (B)" },
     { Output_DirX, PinGroup_StepperDir, "M-", 0, true, "direction (A)" },
     { Output_StepperEnableX, PinGroup_StepperEnable, "M-", 0, true, "enable" },
@@ -745,6 +842,7 @@ static const board_pin_t board_pins[] = {
     { Output_SpindleDir, PinGroup_SpindleControl, "IO-", 2, true, NULL },
     { Output_CoolantFlood, PinGroup_Coolant, "IO-", 3, true, NULL },
     { Output_CoolantMist, PinGroup_Coolant, "IO-", 4, true, NULL }
+#endif
 };
 
 static void enumerate_pins (bool low_level, pin_info_ptr pin_info, void *data)
@@ -774,13 +872,17 @@ static void enumerate_pins (bool low_level, pin_info_ptr pin_info, void *data)
 
 static void settings_changed (settings_t *settings, settings_changed_flags_t changed)
 {
+#if LATHE_SPINDLE
+    spindle_servo_settings_changed();
+#else
     if(IOInitDone && spindle_id >= 0)
         spindle_config(spindle_get_hal(spindle_id, SpindleHAL_Configured));
+#endif
 }
 
 static bool driver_setup (settings_t *settings)
 {
-    cc_motors_init(N_AXIS);
+    cc_motors_init(N_MOTORS);
 #if ETHERNET_ENABLE
     enet_start();
 #endif
@@ -836,7 +938,11 @@ bool driver_init (void)
     hal.coolant.set_state = coolantSetState;
     hal.coolant.get_state = coolantGetState;
     hal.coolant_cap.flood = hal.coolant_cap.mist = On;
+#if LATHE_SPINDLE
+    hal.limits_cap.min.x = hal.limits_cap.min.z = On;
+#else
     hal.limits_cap.min.x = hal.limits_cap.min.y = hal.limits_cap.min.z = On;
+#endif
 #if N_AXIS > 3
     hal.limits_cap.min.a = On;
 #endif
@@ -844,6 +950,7 @@ bool driver_init (void)
 
     hal.driver_cap.probe = probe_add(Probe_Default, 0xFF, IRQ_Mode_None, NULL, probe_input);
 
+#if !LATHE_SPINDLE
     static const spindle_ptrs_t spindle = {
         .type = SpindleType_PWM,
         .ref_id = SPINDLE_PWM0,
@@ -855,9 +962,14 @@ bool driver_init (void)
         .cap = { .gpio_controlled = On, .variable = On, .laser = On, .direction = On }
     };
     spindle_id = spindle_register(&spindle, "4-20 mA");
+#endif
     hal.signals_cap.e_stop = On;
     hal.signals_cap.motor_fault = On;
+#if LATHE_SPINDLE
+    hal.motor_fault_cap.a.mask = X_AXIS_BIT | Z_AXIS_BIT;
+#else
     hal.motor_fault_cap.a.mask = AXES_BITMASK;
+#endif
 
     hal.irq_enable = irq_enable;
     hal.irq_disable = irq_disable;
@@ -869,7 +981,7 @@ bool driver_init (void)
     hal.driver_cap.step_pulse_delay = On;
 
     static const sys_command_t command_list[] = {
-        { "CCSTAT", report_stats, { .noargs = On }, { .str = "output step diagnostics, reset maximums" } },
+        { "CCSTAT", report_stats, { .noargs = On, .allow_blocking = On }, { .str = "output step diagnostics, reset maximums" } }, // Also in an E-stop alarm.
         { "CCPTR", report_upper_pointers, { .noargs = On }, { .str = "list hal and grbl function pointers into the upper flash bank" } },
         { "CCBANK", bank_test_start, { .allow_blocking = On }, { .str = "$CCBANK=<s> - test flash bank separation for s seconds" } }
     };
@@ -885,6 +997,9 @@ bool driver_init (void)
 #endif
 #if CCIO_ENABLE
     ccio_init(); // After the other NVS allocations: reads its settings from flash by address.
+#endif
+#if LATHE_SPINDLE
+    spindle_servo_init(); // After ccio_init: keeps the CCIO settings at their address.
 #endif
 
     stream_connect(usb_stream_init());

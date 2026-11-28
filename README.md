@@ -224,6 +224,44 @@ all settings and offsets on the next boot: back them up first and restore them a
 `tools/settings_backup.py` (`backup`, `restore`, `verify`; settings, work offsets and the tool
 table).
 
+### Lathe build (work in progress)
+
+`-DLATHE=ON` builds a lathe configuration. The spindle is a ClearPath-SD servo on M2, driven in step
+and direction by `src/spindle_servo.c`:
+
+```
+cmake -S . -B build/lathe -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DCMAKE_BUILD_TYPE=Release -DLATHE=ON
+cmake --build build/lathe
+pwsh tools/flash.ps1 -Bin build/lathe/grblHAL.bin
+```
+
+- **Axes:** X on M0, Z on M1, Y has no motor (3 axes), and lathe mode (`$32=2`) is on by default.
+  Switching between this build and the standard one resets the grblHAL settings, so back them up
+  first.
+- **Spindle speed:** a velocity ramp in the sample interrupt gives the steps for each sample.
+  - M3/M4/M5, S changes, overrides and constant surface speed updates all ramp at `$459`.
+  - With `$340` (at-speed tolerance) above 0, M3/M4 wait for the speed, and M5 returns once the
+    spindle has stopped.
+- **Settings:**
+  - `$458`: steps per spindle revolution, i.e. the servo's input resolution × the gear ratio. It may be
+    fractional.
+  - `$459`: acceleration, rev/s².
+  - `$30`/`$31`: the speed range. The top speed is also capped at the step-rate limit:
+    200 kHz × 60 / `$458`.
+  - `$16` ccw bit: inverts the direction.
+- **E-stop:** X and Z stop and are disabled as in the standard build. The spindle ramps down at `$459`
+  and M2 is then disabled, or after the ramp time + 1 s if it hasn't stopped by then.
+  - The safety circuit that removes motor power must allow for this ramp, e.g. with a time-delayed
+    safety relay.
+- **Diagnostics:** `$CCSTAT` adds `SP rpm=…,target=…,steps=…`, and now also answers during an E-stop
+  alarm.
+- **Bench test:** `python tools/spindle_test.py COM3 --axes --i-have-checked-the-bench`, with `--estop`
+  for a guided E-stop check.
+- **Not done yet:**
+  - spindle-synchronised motion (G33/G76/G95)
+  - HLFB fault monitoring of the spindle motor
+  - a C-axis mode for the spindle motor
+
 This builds `build/clearcore/grblHAL.bin`, linked to run after the ClearCore USB bootloader
 at 0x4000, and `blink.bin`, a toolchain check that drives no outputs. Machine options go in
 `my_machine.h`.
