@@ -85,6 +85,7 @@ SECTIONS
 		   default hooks, called through pointers (stepperEnable wraps hal.stepper.enable). */
 		*(.text.isr .text.isr.*)
 		*(.text.gc_spindle_get .text.report_get_rt_flags_all .text.report_add_realtime)
+		*(.text.pidf .text.pidf_reset .text.plan_get_current_block) /* Spindle sync (lathe build): called from the step interrupt. */
 		*(EXCLUDE_FILE(*grbl/gcode.c.obj *grbl/settings.c.obj *grbl/report.c.obj *grbl/ngc_params.c.obj *grbl/ngc_expr.c.obj
 		*grbl/ngc_flowctrl.c.obj *grbl/messages.c.obj *grbl/errors.c.obj *grbl/alarms.c.obj *grbl/crossbar.c.obj
 		*grbl/kinematics/*.obj *grbl/vfs.c.obj *grbl/fs_embedded.c.obj *grbl/fs_ram.c.obj *grbl/fs_device.c.obj

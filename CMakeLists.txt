@@ -47,7 +47,8 @@ set_property(CACHE N_AXIS PROPERTY STRINGS 3 4)
 option(LATHE "Lathe build: servo spindle on M2" OFF)
 if(LATHE)
   set(N_AXIS 3) # Shadows the cache value for this build only.
-  target_compile_definitions(grblHAL PRIVATE LATHE_SPINDLE=1 DEFAULT_LATHE_MODE=1)
+  # Spindle sync from the commanded angle: no encoder input (SPINDLE_ENCODER_ENABLE 0).
+  target_compile_definitions(grblHAL PRIVATE LATHE_SPINDLE=1 DEFAULT_LATHE_MODE=1 SPINDLE_SYNC_ENABLE=1 SPINDLE_ENCODER_ENABLE=0)
 endif()
 target_compile_definitions(grblHAL PRIVATE N_AXIS=${N_AXIS})
 # Tool table (G43 H, G10 L1, $TT), stored with the settings. Changing it can reset the driver and

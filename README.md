@@ -253,14 +253,39 @@ pwsh tools/flash.ps1 -Bin build/lathe/grblHAL.bin
   and M2 is then disabled, or after the ramp time + 1 s if it hasn't stopped by then.
   - The safety circuit that removes motor power must allow for this ramp, e.g. with a time-delayed
     safety relay.
-- **Diagnostics:** `$CCSTAT` adds `SP rpm=…,target=…,steps=…`, and now also answers during an E-stop
-  alarm.
-- **Bench test:** `python tools/spindle_test.py COM3 --axes --i-have-checked-the-bench`, with `--estop`
-  for a guided E-stop check.
+- **Spindle-synchronised motion without an encoder:** G33, G76 and G95 work, and so does G96 constant
+  surface speed.
+  - grblHAL's `SPINDLE_SYNC_ENABLE` is on, with no encoder input. The spindle angle reported to the core
+    is the commanded one.
+  - The index is at whole revolutions of that angle.
+  - Each synchronised move starts exactly on the index, at the fraction of the sample where the angle
+    crosses it. The core's own index wait runs in the foreground, so without this the start would vary
+    with the main loop's latency.
+  - `$90`-`$92` (the sync loop's PID) can stay at 0: the angle has no measurement error to correct.
+  - The angle is only as good as the servo's tracking: lag under load becomes pitch error.
+- **Phase epoch:** it counts the times the angle stopped being valid, e.g. M2 disabled by the E-stop or a
+  fault, or `$458` changed. The angle restarts at power-up. A sender can re-cut a thread only while the
+  epoch is unchanged.
+- **Diagnostics:**
+  - `$CCSTAT` adds `SP rpm=…,target=…,steps=…,phase=…,epoch=…` and `SYNC=<starts>,timeouts=…,first=<phase at
+    the first Z step>`. It also answers during an E-stop alarm.
+  - The status report adds `|SP:<Z steps>,<spindle steps>,<epoch>`, read together with interrupts off.
+- **Programs:**
+  - G76 needs G18, as lathe programs set anyway.
+  - Z starts on the index from rest, so in cruise it lags the ideal thread line by v²/(2a) (measured
+    2.249 mm against 2.250 mm theory). Use the same rpm and Z acceleration for every pass of a thread,
+    and a run-in of at least that distance.
+  - On a taper, G33's K applies along the path, not along Z: program K = lead / cos(taper half-angle).
+  - After G96, grblHAL keeps the previous speed until the first move. Set the starting speed with
+    `G97 S<rpm>` before G96.
+- **Bench tests:**
+  - `python tools/spindle_test.py COM3 --axes --i-have-checked-the-bench`, with `--estop` for a guided
+    E-stop check.
+  - `python tools/spindle_sync_test.py COM3 --i-have-checked-the-bench`: G95 timing, G33 passes (index
+    starts, the phase at the first Z step on every pass, cruise pitch, end position) and G76.
 - **Not done yet:**
-  - spindle-synchronised motion (G33/G76/G95)
   - HLFB fault monitoring of the spindle motor
-  - a C-axis mode for the spindle motor
+  - a C-axis mode for the spindle motor (thread pickup)
 
 This builds `build/clearcore/grblHAL.bin`, linked to run after the ClearCore USB bootloader
 at 0x4000, and `blink.bin`, a toolchain check that drives no outputs. Machine options go in

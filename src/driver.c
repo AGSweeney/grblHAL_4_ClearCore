@@ -34,6 +34,7 @@
 #include "spindle_servo.h"
 #endif
 #include "grbl/state_machine.h"
+#include "grbl/planner.h"
 #include "grbl/task.h"
 
 #define F_CPU_HZ       120000000UL
@@ -195,6 +196,14 @@ static void estop_event (void)
 
 #if LATHE_SPINDLE
 static volatile uint32_t spindle_stop_timeout = 0; // Samples left for the spindle E-stop ramp, 0 when done.
+// Spindle synchronized motion (G33, G76) starts on the index: the step clock is held, then started
+// at the fraction of the sample at which the commanded spindle angle crosses it. The core's own
+// index wait is polled in the foreground, so its start would vary by the main loop's latency.
+#define SYNC_WAIT_SAMPLES CC_SAMPLE_HZ   // At most 1 s, then start anyway (counted).
+static volatile uint32_t sync_wait = 0;  // Samples left to wait for the index, 0: not waiting.
+static volatile bool sync_capture = false;
+static volatile uint32_t sync_starts = 0, sync_timeouts = 0;
+static volatile float sync_first_phase = 0.0f; // Spindle steps into the revolution at the first Z step.
 #endif
 
 // Steps stop in this sample, the motors hold and are then disabled, also when the circuit is
@@ -212,6 +221,7 @@ static void estop_poll (void)
             step_clock_stop();
             wait_ready = false;
 #if LATHE_SPINDLE
+            sync_wait = 0;
             spindle_servo_estop();
             spindle_stop_timeout = spindle_servo_stop_samples() + CC_SAMPLE_HZ;
 #endif
@@ -240,21 +250,26 @@ static void estop_poll (void)
     }
 }
 
-static void steps_output (void)
+static void steps_output (int32_t spindle_steps)
 {
     uint_fast8_t idx = N_AXIS;
 
     do {
         idx--;
         int32_t steps = step_clock_take(idx); // Also taken for an axis without a motor, to clear it.
+#if LATHE_SPINDLE
+        if(steps && idx == Z_AXIS && sync_capture) {
+            sync_capture = false;
+            sync_first_phase = spindle_servo_phase();
+        }
+#endif
         if(steps && axis_motor[idx] >= 0)
             cc_motor_steps(axis_motor[idx], bit_istrue(settings.steppers.dir_invert.bits, bit(idx)) ? -steps : steps);
     } while(idx);
 
 #if LATHE_SPINDLE
-    int32_t steps = spindle_servo_sample(cc_motor_enabled(SPINDLE_SERVO_MOTOR));
-    if(steps)
-        cc_motor_steps(SPINDLE_SERVO_MOTOR, steps);
+    if(spindle_steps)
+        cc_motor_steps(SPINDLE_SERVO_MOTOR, spindle_steps);
 #endif
 }
 
@@ -304,15 +319,38 @@ static void sample_handler (void)
 
     motors_poll();
 
+    int32_t spindle_steps = 0;
+#if LATHE_SPINDLE
+    // First, so that a synchronized start below knows where in this sample the index falls.
+    spindle_steps = spindle_servo_sample(cc_motor_enabled(SPINDLE_SERVO_MOTOR));
+#endif
+
     if(wait_ready && motors_ready())
         wait_ready = false;
+
+#if LATHE_SPINDLE
+    if(sync_wait && !wait_ready) {
+        uint32_t frac;
+        if(spindle_servo_index_crossed(&frac)) {
+            uint32_t delay = (uint32_t)(((uint64_t)frac * STEP_CLOCK_PER_SAMPLE) >> 16);
+            step_clock_start(delay ? delay : 1);
+            sync_wait = 0;
+            sync_starts++;
+            sync_capture = true;
+        } else if(--sync_wait == 0) {
+            step_clock_start(STEP_CLOCK_PER_SAMPLE);
+            sync_timeouts++;
+            sync_capture = true;
+        }
+    }
+#endif
 
     if(!wait_ready) {
         uint32_t events = step_clock_sample(hal.stepper.interrupt_callback);
         if(events > isr_events_max)
             isr_events_max = events;
     }
-    steps_output();
+    steps_output(spindle_steps);
 
     SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
 
@@ -451,6 +489,15 @@ static void stepper_wake_up (void)
 
     hal.stepper.enable((axes_signals_t){AXES_BITMASK}, false);
     wait_ready = true;
+
+#if LATHE_SPINDLE
+    plan_block_t *block = plan_get_current_block();
+    if(block && block->spindle.state.synchronized && !block->condition.units_per_rev) {
+        sync_wait = SYNC_WAIT_SAMPLES; // The sample interrupt starts the step clock on the index.
+        return;
+    }
+#endif
+
     step_clock_start(STEP_CLOCK_HZ / 500);
 }
 
@@ -459,6 +506,9 @@ static void stepper_go_idle (bool clear_signals)
 {
     step_clock_stop();
     wait_ready = false;
+#if LATHE_SPINDLE
+    sync_wait = 0;
+#endif
 }
 
 static void stepper_cycles_per_tick (uint32_t cycles_per_tick)
@@ -602,12 +652,67 @@ static status_code_t report_stats (sys_state_t state, char *args)
     hal.stream.write(sp < 0 ? "-" : "");
     hal.stream.write(uitoa((uint32_t)(sp < 0 ? -sp : sp))); // Low 32 bits: enough for a bench check.
     hal.stream.write(spindle_stop_timeout ? ",ramp" : "");
+    hal.stream.write(",phase=");
+    hal.stream.write(ftoa(spindle_servo_phase(), 2));
+    hal.stream.write(",epoch=");
+    hal.stream.write(uitoa(spindle_servo_epoch()));
+    hal.stream.write("|SYNC=");
+    hal.stream.write(uitoa(sync_starts));
+    hal.stream.write(",timeouts=");
+    hal.stream.write(uitoa(sync_timeouts));
+    hal.stream.write(",first=");
+    hal.stream.write(ftoa(sync_first_phase, 2));
 #endif
     hal.stream.write("]" ASCII_EOL);
     isr_cycles_max = isr_events_max = sample_isr_max = sample_interval_max = 0;
 
     return Status_OK;
 }
+
+#if LATHE_SPINDLE
+
+// Status report field |SP:<z steps>,<spindle steps>,<phase epoch>: the Z position and the commanded
+// spindle position taken together with interrupts off, so a sender (or tools/spindle_sync_test.py)
+// can measure the pitch of synchronized motion while the parser is busy with it.
+static on_realtime_report_ptr on_realtime_report = NULL;
+
+static void write_int (stream_write_ptr stream_write, int64_t v)
+{
+    stream_write(v < 0 ? "-" : "");
+    uint64_t u = v < 0 ? (uint64_t)-v : (uint64_t)v;
+    if(u > 0xFFFFFFFFULL) { // uitoa is 32 bit: print the high part first.
+        char low[11];
+        uint32_t l = (uint32_t)(u % 1000000000ULL);
+        stream_write(uitoa((uint32_t)(u / 1000000000ULL)));
+        strcpy(low, uitoa(l));
+        for(size_t n = strlen(low); n < 9; n++)
+            stream_write("0");
+        stream_write(low);
+    } else
+        stream_write(uitoa((uint32_t)u));
+}
+
+static void realtime_report (stream_write_ptr stream_write, report_tracking_flags_t report)
+{
+    uint32_t primask = __get_PRIMASK();
+
+    __disable_irq();
+    int32_t z = sys.position[Z_AXIS];
+    int64_t sp = spindle_servo_position();
+    __set_PRIMASK(primask);
+
+    stream_write("|SP:");
+    write_int(stream_write, z);
+    stream_write(",");
+    write_int(stream_write, sp);
+    stream_write(",");
+    stream_write(uitoa(spindle_servo_epoch()));
+
+    if(on_realtime_report)
+        on_realtime_report(stream_write, report);
+}
+
+#endif
 
 /* Inputs: polled every sample, filtered by the library (3 samples, 600 us) */
 
@@ -1004,6 +1109,11 @@ bool driver_init (void)
 
     stream_connect(usb_stream_init());
     cc_sample_callback_set(sample_handler);
+
+#if LATHE_SPINDLE
+    on_realtime_report = grbl.on_realtime_report;
+    grbl.on_realtime_report = realtime_report;
+#endif
 
 #include "grbl/plugins_init.h"
 

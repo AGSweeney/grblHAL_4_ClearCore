@@ -30,6 +30,12 @@ void spindle_servo_estop_clear (void);
 bool spindle_servo_stopped (void);       // Speed is zero.
 uint32_t spindle_servo_stop_samples (void); // Samples a ramp from the maximum speed to zero takes.
 
+// Sample interrupt, after spindle_servo_sample(): true if the index (a whole revolution of the
+// commanded angle) was crossed in this sample, with the fraction of the sample at which, Q16.
+bool spindle_servo_index_crossed (uint32_t *fraction_q16);
+float spindle_servo_phase (void);         // Steps into the revolution.
+uint32_t spindle_servo_epoch (void);      // Increments whenever the angle stops being valid.
+
 // Provided by driver.c: enables or disables M-2. Enabling is refused while the E-stop is active.
 void driver_spindle_motor_enable (bool on);
 
