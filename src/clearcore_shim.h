@@ -27,6 +27,10 @@ void cc_motors_init (uint32_t n);                     // M0.. in step and direct
 void cc_motor_enable (uint32_t motor, bool on);
 bool cc_motor_enabled (uint32_t motor);               // True 250 ms after enabling.
 bool cc_motor_hlfb (uint32_t motor);                  // HLFB asserted, or PWM present.
+// HLFB PWM duty, -100..100 % (ClearPath measured torque when HLFB is set to output it), or
+// CC_HLFB_UNKNOWN when there is no PWM measurement (static HLFB, or none yet).
+#define CC_HLFB_UNKNOWN -9999.0f
+float cc_motor_hlfb_percent (uint32_t motor);
 void cc_motor_steps (uint32_t motor, int32_t steps);  // Sample callback only, once per sample.
 int32_t cc_motor_position (uint32_t motor);           // Steps sent.
 int32_t cc_motor_carry (uint32_t motor);              // Steps requested but not sent yet.

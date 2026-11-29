@@ -31,7 +31,10 @@
 #include "ccio.h"
 #endif
 #if LATHE_SPINDLE
+#include <math.h>
 #include "spindle_servo.h"
+#include "grbl/motion_control.h"
+#include "grbl/report.h"
 #endif
 #include "grbl/state_machine.h"
 #include "grbl/planner.h"
@@ -46,10 +49,12 @@
 
 // Axis to motor connector (M-0..M-3), -1: no motor.
 #if LATHE_SPINDLE
-#if N_AXIS != 3
-#error "Lathe build: N_AXIS must be 3 (X on M-0, Z on M-1, Y has no motor; the spindle is on M-2)"
+#if N_AXIS != 4
+#error "Lathe build: N_AXIS must be 4 (X on M-0, Z on M-1, Y has no motor; the spindle and C are on M-2)"
 #endif
-static const int8_t axis_motor[N_AXIS] = { 0, -1, 1 };
+// C (the 4th axis) steps M-2 through the spindle code, which also owns its enable: see steps_output().
+#define C_AXIS_IDX AXIS3_IDX
+static const int8_t axis_motor[N_AXIS] = { 0, -1, 1, -1 };
 #define N_MOTORS 3
 #else
 static const int8_t axis_motor[N_AXIS] = { 0, 1, 2
@@ -99,6 +104,10 @@ static void motor_enable (uint_fast8_t idx, bool on)
 
     if(axis_motor[idx] >= 0)
         cc_motor_enable(axis_motor[idx], on); // Enables interrupts.
+#if LATHE_SPINDLE
+    else if(idx == C_AXIS_IDX && on)
+        driver_spindle_motor_enable(true); // C moves need M-2; only the spindle code disables it.
+#endif
 }
 
 static void inputs_poll (void);
@@ -112,6 +121,11 @@ static bool motors_ready (void)
 
     do {
         idx--;
+#if LATHE_SPINDLE
+        // C steps M-2: a move waits for it like for the other motors (enabled by motor_enable()).
+        if(idx == C_AXIS_IDX && bit_istrue(motor_request.bits, bit(idx)) && !cc_motor_enabled(SPINDLE_SERVO_MOTOR))
+            return false;
+#endif
         if(axis_motor[idx] < 0)
             continue;
         if(!cc_motor_enabled(axis_motor[idx]) || (bit_istrue(settings.motor_fault_enable.mask, bit(idx)) && bit_isfalse(motor_ready.bits, bit(idx))))
@@ -204,6 +218,8 @@ static volatile uint32_t sync_wait = 0;  // Samples left to wait for the index, 
 static volatile bool sync_capture = false;
 static volatile uint32_t sync_starts = 0, sync_timeouts = 0;
 static volatile float sync_first_phase = 0.0f; // Spindle steps into the revolution at the first Z step.
+static volatile bool c_refused = false;        // C steps came while the spindle turned or was on: alarm.
+static volatile uint32_t c_refusals = 0;
 #endif
 
 // Steps stop in this sample, the motors hold and are then disabled, also when the circuit is
@@ -261,6 +277,18 @@ static void steps_output (int32_t spindle_steps)
         if(steps && idx == Z_AXIS && sync_capture) {
             sync_capture = false;
             sync_first_phase = spindle_servo_phase();
+        }
+#endif
+#if LATHE_SPINDLE
+        // C: M-2 steps while the spindle is stopped and off, moving the same angle as the spindle.
+        // Otherwise they are dropped and the foreground raises an alarm (c_refused).
+        if(steps && idx == C_AXIS_IDX) {
+            if(spindle_servo_stopped() && !spindle_servo_programmed_on() && cc_motor_enabled(SPINDLE_SERVO_MOTOR)) {
+                int32_t n = bit_istrue(settings.steppers.dir_invert.bits, bit(idx)) ? -steps : steps;
+                spindle_servo_axis_steps(n);
+                spindle_steps += n;
+            } else
+                c_refused = true;
         }
 #endif
         if(steps && axis_motor[idx] >= 0)
@@ -662,6 +690,11 @@ static status_code_t report_stats (sys_state_t state, char *args)
     hal.stream.write(uitoa(sync_timeouts));
     hal.stream.write(",first=");
     hal.stream.write(ftoa(sync_first_phase, 2));
+    float load = cc_motor_hlfb_percent(SPINDLE_SERVO_MOTOR);
+    hal.stream.write("|LOAD=");
+    hal.stream.write(load == CC_HLFB_UNKNOWN ? "?" : ftoa(load, 1));
+    hal.stream.write("|C refused=");
+    hal.stream.write(uitoa(c_refusals));
 #endif
     hal.stream.write("]" ASCII_EOL);
     isr_cycles_max = isr_events_max = sample_isr_max = sample_interval_max = 0;
@@ -707,9 +740,55 @@ static void realtime_report (stream_write_ptr stream_write, report_tracking_flag
     write_int(stream_write, sp);
     stream_write(",");
     stream_write(uitoa(spindle_servo_epoch()));
+    // Spindle load: M-2's HLFB measured torque, % of peak (signed), or ? without a PWM signal.
+    float load = cc_motor_hlfb_percent(SPINDLE_SERVO_MOTOR);
+    stream_write(",");
+    if(load == CC_HLFB_UNKNOWN)
+        stream_write("?");
+    else
+        write_int(stream_write, (int64_t)lroundf(load));
 
     if(on_realtime_report)
         on_realtime_report(stream_write, report);
+}
+
+// C axis, foreground.
+// - C steps refused in the sample interrupt (the spindle turning or programmed on): stop and alarm.
+// - Each time the spindle has turned under its ramp and is stopped again, with the machine idle, C
+//   is set to the spindle's angle from the index, 0..360: C then reads the absolute angle, and a
+//   thread pickup can be measured with it. The angle itself is never changed by this.
+static on_execute_realtime_ptr on_execute_realtime = NULL;
+
+static void c_axis_poll (sys_state_t state)
+{
+    if(c_refused) {
+        c_refused = false;
+        c_refusals++;
+        mc_reset();
+        system_set_exec_alarm(Alarm_MotorFault);
+        report_message("C axis move refused: the spindle is turning or on (M5 first)", Message_Warning);
+    }
+
+    if(state == STATE_IDLE && spindle_servo_ran(false) && spindle_servo_stopped() && !spindle_servo_programmed_on() &&
+        plan_get_current_block() == NULL) {
+
+        float spr = spindle_servo_steps_per_rev(),
+              steps = spindle_servo_phase(); // Motor steps from the index, 0..spr.
+
+        if(bit_istrue(settings.steppers.dir_invert.bits, bit(C_AXIS_IDX)) && steps > 0.0f)
+            steps = spr - steps; // C counts the other way round.
+
+        int32_t c = (int32_t)lroundf(steps);
+        if((float)c >= spr)
+            c = 0;
+
+        sys.position[C_AXIS_IDX] = c;
+        sync_position();
+        spindle_servo_ran(true);
+    }
+
+    if(on_execute_realtime)
+        on_execute_realtime(state);
 }
 
 #endif
@@ -726,7 +805,7 @@ static limit_signals_t limits_get_state (void)
     state.min.x = !!(inputs & CC_IN_DI6);
     state.min.y = !!(inputs & CC_IN_DI7);
     state.min.z = !!(inputs & CC_IN_DI8);
-#if N_AXIS > 3
+#if N_AXIS > 3 && !LATHE_SPINDLE // The lathe's C axis has no limit input.
     state.min.a = !!(inputs & CC_IN_IO5);
 #endif
     state.min.mask ^= settings.limits.invert.mask;
@@ -1048,7 +1127,7 @@ bool driver_init (void)
 #else
     hal.limits_cap.min.x = hal.limits_cap.min.y = hal.limits_cap.min.z = On;
 #endif
-#if N_AXIS > 3
+#if N_AXIS > 3 && !LATHE_SPINDLE
     hal.limits_cap.min.a = On;
 #endif
     hal.signals_cap.feed_hold = hal.signals_cap.cycle_start = On;
@@ -1113,6 +1192,8 @@ bool driver_init (void)
 #if LATHE_SPINDLE
     on_realtime_report = grbl.on_realtime_report;
     grbl.on_realtime_report = realtime_report;
+    on_execute_realtime = grbl.on_execute_realtime;
+    grbl.on_execute_realtime = c_axis_poll;
 #endif
 
 #include "grbl/plugins_init.h"

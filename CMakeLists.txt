@@ -43,12 +43,15 @@ add_executable(grblHAL src/main.c src/driver.c src/step_clock.c src/usb_stream.c
 set(N_AXIS 4 CACHE STRING "Number of axes, 3 or 4")
 set_property(CACHE N_AXIS PROPERTY STRINGS 3 4)
 # Lathe: X on M0, Z on M1, the spindle is a ClearPath-SD servo on M2 (src/spindle_servo.c), Y has no
-# motor, lathe mode by default. Forces 3 axes; switching resets the grblHAL settings.
+# motor, lathe mode by default. The 4th axis is C: the same M2 as a rotary axis in degrees while the
+# spindle is stopped. Forces 4 axes; switching resets the grblHAL settings.
 option(LATHE "Lathe build: servo spindle on M2" OFF)
 if(LATHE)
-  set(N_AXIS 3) # Shadows the cache value for this build only.
+  set(N_AXIS 4) # Shadows the cache value for this build only.
   # Spindle sync from the commanded angle: no encoder input (SPINDLE_ENCODER_ENABLE 0).
-  target_compile_definitions(grblHAL PRIVATE LATHE_SPINDLE=1 DEFAULT_LATHE_MODE=1 SPINDLE_SYNC_ENABLE=1 SPINDLE_ENCODER_ENABLE=0)
+  # AXIS3_LETTER 67 is 'C' (a quoted character does not survive the command line).
+  target_compile_definitions(grblHAL PRIVATE LATHE_SPINDLE=1 DEFAULT_LATHE_MODE=1 SPINDLE_SYNC_ENABLE=1 SPINDLE_ENCODER_ENABLE=0
+    AXIS3_LETTER=67)
 endif()
 target_compile_definitions(grblHAL PRIVATE N_AXIS=${N_AXIS})
 # Tool table (G43 H, G10 L1, $TT), stored with the settings. Changing it can reset the driver and

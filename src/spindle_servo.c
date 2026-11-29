@@ -77,6 +77,7 @@ static volatile int32_t revs = 0;
 static volatile int64_t spr_q = (int64_t)800 << 32;
 static volatile bool crossed = false;    // The index was crossed in the last sample,
 static volatile uint32_t crossed_frac = 0; // at this fraction of the sample, Q16.
+static volatile bool ran = true;         // Turned by its ramp (or reset) since the C axis was last synced.
 static volatile uint32_t epoch = 1;
 static bool was_enabled = false;
 static int32_t reset_revs = 0;
@@ -129,6 +130,7 @@ int32_t spindle_servo_sample (bool motor_enabled)
     v_now = v;
 
     if(v) {
+        ran = true;
         int64_t ph = phase_q + v;
         if(ph >= spr_q) {
             ph -= spr_q;
@@ -150,6 +152,49 @@ int32_t spindle_servo_sample (bool motor_enabled)
     position += n;
 
     return n;
+}
+
+// Sample interrupt, after spindle_servo_sample(): motor steps for M-2 from the C axis (spindle
+// stopped). They move the same angle, so the index stays at the same place on the spindle.
+void spindle_servo_axis_steps (int32_t n)
+{
+    if(n == 0)
+        return;
+
+    int64_t ph = phase_q + ((int64_t)n << FRAC_BITS);
+    int32_t r = revs;
+
+    while(ph >= spr_q) {
+        ph -= spr_q;
+        r++;
+    }
+    while(ph < 0) {
+        ph += spr_q;
+        r--;
+    }
+    phase_q = ph;
+    revs = r;
+    position += n;
+}
+
+bool spindle_servo_ran (bool clear)
+{
+    bool r = ran;
+
+    if(clear)
+        ran = false;
+
+    return r;
+}
+
+bool spindle_servo_programmed_on (void)
+{
+    return programmed.on;
+}
+
+float spindle_servo_steps_per_rev (void)
+{
+    return servo.steps_per_rev;
 }
 
 bool spindle_servo_index_crossed (uint32_t *fraction_q16)
@@ -373,8 +418,12 @@ void spindle_servo_settings_changed (void)
         phase_q = 0;
         revs = 0;
         epoch++;
+        ran = true; // The C axis takes the new angle.
     }
     __set_PRIMASK(primask);
+
+    // C (the same motor) in degrees: $103 follows $458, so that C and the spindle angle agree.
+    settings.axis[AXIS3_IDX].steps_per_mm = servo.steps_per_rev / 360.0f;
 
     spindle_ptrs_t *spindle;
 

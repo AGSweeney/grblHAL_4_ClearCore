@@ -81,6 +81,14 @@ bool cc_motor_hlfb (uint32_t motor)
     return motors[motor]->HlfbState() != MotorDriver::HLFB_DEASSERTED;
 }
 
+float cc_motor_hlfb_percent (uint32_t motor)
+{
+    // The library sets the duty to unknown when the carrier is lost (a static HLFB level).
+    float p = motors[motor]->HlfbPercent();
+
+    return p == (float)MotorDriver::HLFB_DUTY_UNKNOWN ? CC_HLFB_UNKNOWN : p;
+}
+
 void cc_motor_steps (uint32_t motor, int32_t steps)
 {
     motors[motor]->SetExternalSteps(steps);

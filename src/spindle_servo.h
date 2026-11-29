@@ -36,6 +36,16 @@ bool spindle_servo_index_crossed (uint32_t *fraction_q16);
 float spindle_servo_phase (void);         // Steps into the revolution.
 uint32_t spindle_servo_epoch (void);      // Increments whenever the angle stops being valid.
 
+// C axis (the same motor while the spindle is stopped).
+// Sample interrupt, after spindle_servo_sample(): M-2 motor steps from the C axis; they move the
+// same angle, so the index stays put.
+void spindle_servo_axis_steps (int32_t n);
+// True if the spindle turned under its ramp, or the angle was reset, since the last call with
+// clear: the C position must be set from the angle again.
+bool spindle_servo_ran (bool clear);
+bool spindle_servo_programmed_on (void);  // M3/M4 in effect.
+float spindle_servo_steps_per_rev (void); // $458
+
 // Provided by driver.c: enables or disables M-2. Enabling is refused while the E-stop is active.
 void driver_spindle_motor_enable (bool on);
 

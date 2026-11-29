@@ -235,9 +235,10 @@ cmake --build build/lathe
 pwsh tools/flash.ps1 -Bin build/lathe/grblHAL.bin
 ```
 
-- **Axes:** X on M0, Z on M1, Y has no motor (3 axes), and lathe mode (`$32=2`) is on by default.
-  Switching between this build and the standard one resets the grblHAL settings, so back them up
-  first.
+- **Axes:** X on M0, Z on M1, Y has no motor, C is the spindle motor on M2 (4 axes, `AXS:4:XYZC`), and
+  lathe mode (`$32=2`) is on by default. Switching between this build and the standard one, or from the
+  earlier 3-axis lathe build, resets the grblHAL settings, so back them up first
+  (`tools/settings_backup.py`).
 - **Spindle speed:** a velocity ramp in the sample interrupt gives the steps for each sample.
   - M3/M4/M5, S changes, overrides and constant surface speed updates all ramp at `$459`.
   - With `$340` (at-speed tolerance) above 0, M3/M4 wait for the speed, and M5 returns once the
@@ -269,7 +270,20 @@ pwsh tools/flash.ps1 -Bin build/lathe/grblHAL.bin
 - **Diagnostics:**
   - `$CCSTAT` adds `SP rpm=…,target=…,steps=…,phase=…,epoch=…` and `SYNC=<starts>,timeouts=…,first=<phase at
     the first Z step>`. It also answers during an E-stop alarm.
-  - The status report adds `|SP:<Z steps>,<spindle steps>,<epoch>`, read together with interrupts off.
+  - The status report adds `|SP:<Z steps>,<spindle steps>,<epoch>,<load>`, the first two read together
+    with interrupts off. Load is M2's HLFB measured torque in % of peak (signed), or `?` without an HLFB
+    PWM signal; `$CCSTAT` shows it as `LOAD=`.
+- **C axis (spindle motor as a rotary axis, degrees):**
+  - C moves turn M2 only while the spindle is stopped and off (M5). A C move while it turns or is on is
+    dropped and stops everything with alarm 17 (counted as `C refused=` in `$CCSTAT`).
+  - C steps move the same angle as the spindle, so the index stays at the same place on the spindle and
+    the phase epoch is unchanged: a thread cut before C moves can be cut again after them.
+  - Each time the spindle has run and stopped again, with the machine idle, C is set to the spindle's
+    angle from the index, 0-360 (one step at most off). C then reads the absolute angle, e.g. to measure a
+    thread pickup offset.
+  - `$103` (C steps per degree) follows `$458` / 360; a value written to it is replaced. `$113`/`$123`
+    set C's rate (deg/min) and acceleration (deg/s²). `$3` bit 3 inverts C against the spindle's angle.
+  - M2's enable stays with the spindle: a C move enables it, only the E-stop (or a fault) disables it.
 - **Programs:**
   - G76 needs G18, as lathe programs set anyway.
   - Z starts on the index from rest, so in cruise it lags the ideal thread line by v²/(2a) (measured
@@ -283,9 +297,10 @@ pwsh tools/flash.ps1 -Bin build/lathe/grblHAL.bin
     E-stop check.
   - `python tools/spindle_sync_test.py COM3 --i-have-checked-the-bench`: G95 timing, G33 passes (index
     starts, the phase at the first Z step on every pass, cruise pitch, end position) and G76.
+  - `python tools/caxis_test.py COM3 --i-have-checked-the-bench`: C against the angle, C moves, the G33
+    start phase before and after them, the interlock, and the load report.
 - **Not done yet:**
   - HLFB fault monitoring of the spindle motor
-  - a C-axis mode for the spindle motor (thread pickup)
 
 This builds `build/clearcore/grblHAL.bin`, linked to run after the ClearCore USB bootloader
 at 0x4000, and `blink.bin`, a toolchain check that drives no outputs. Machine options go in
