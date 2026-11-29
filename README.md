@@ -284,6 +284,18 @@ pwsh tools/flash.ps1 -Bin build/lathe/grblHAL.bin
   - `$103` (C steps per degree) follows `$458` / 360; a value written to it is replaced. `$113`/`$123`
     set C's rate (deg/min) and acceleration (deg/s²). `$3` bit 3 inverts C against the spindle's angle.
   - M2's enable stays with the spindle: a C move enables it, only the E-stop (or a fault) disables it.
+  - **Resolution:** C can only stop on whole motor steps, multiples of 360 / `$458` degrees (0.45° at
+    800 step/rev). A programmed angle between two steps ends on the nearest one: from C0, `G0 C10` is
+    22.2 steps at 800 step/rev, so C stops at 22 steps and reads 9.900. The core does this on every axis;
+    it only shows on C because its steps are coarse.
+    - The core keeps the programmed angle as its position, so that relative moves don't add up the
+      rounding, and `G10 L20` measures from that, not from the step the motor is on. After the `G0 C10`
+      above, `G10 L20 P1 C0` makes C read -0.100, not 0.
+    - For an offset that matches the motor exactly, write the coordinate system with `G10 L2`, worked out
+      from the reported machine position (TurnDesk's SET and ZERO for C do this). Or program only angles
+      that are whole steps.
+    - A higher `$458` (a finer servo input resolution, or the real gear ratio) makes the rounding
+      smaller, but it never goes away.
 - **Programs:**
   - G76 needs G18, as lathe programs set anyway.
   - Z starts on the index from rest, so in cruise it lags the ideal thread line by v²/(2a) (measured
