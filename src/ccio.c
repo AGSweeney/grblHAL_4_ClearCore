@@ -194,7 +194,8 @@ static void set_pin_description (io_port_direction_t dir, uint8_t port, const ch
         out_descr[port] = s;
 }
 
-/* Link: clears the library's CCIO blink code, which it leaves set after the link is back. */
+/* Link: clears the library's CCIO blink code, which it leaves set after the link is back and after a
+   search at boot that found no board. */
 
 static void link_poll (void *data)
 {
@@ -271,6 +272,10 @@ void ccio_init (void)
     settings_register(&setting_details);
     ccio_settings_read_early();
 
+    // A search that finds no board leaves blink code 3-4 latched. The poll clears it (the closed port
+    // reads as no broken link), as the Electronic CAM firmware does.
+    task_add_delayed(link_poll, NULL, 100);
+
     if((boards = cc_ccio_start()) == 0)
         return;
 
@@ -298,7 +303,6 @@ void ccio_init (void)
     };
 
     ioports_add_digital(&ports);
-    task_add_delayed(link_poll, NULL, 100);
 }
 
 // $PINS: the CCIO-8 pins in use, as "CCIO<board>-<pin>".
