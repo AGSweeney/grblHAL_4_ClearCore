@@ -213,6 +213,16 @@ cmake --preset clearcore
 cmake --build --preset clearcore
 ```
 
+The `clearcore` preset builds the standard (mill) configuration into `build/clearcore`. The `mill`
+preset builds the same configuration into `build/mill`, with `LATHE=OFF` set explicitly, so it can sit
+next to the `lathe` build (see Lathe build below):
+
+```
+cmake --preset mill
+cmake --build --preset mill
+pwsh tools/flash.ps1 -Bin build/mill/grblHAL.bin
+```
+
 The tool table size is a CMake option, `-DN_TOOLS=16` by default (0 for none): it enables `G43 H`,
 `G10 L1` and the tool lines in `$#`. Like the axis count, changing it can reset settings. Each tool
 has a length (`G10 L1 P<n> Z<z>`, used by `G43 H<n>`) and a radius (`G10 L1 P<n> R<r>`). grblHAL

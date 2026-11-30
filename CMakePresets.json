@@ -6,17 +6,39 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/clearcore",
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "mill",
+      "inherits": "clearcore",
+      "binaryDir": "${sourceDir}/build/mill",
+      "cacheVariables": {
+        "LATHE": "OFF"
+      }
     },
     {
       "name": "lathe",
       "inherits": "clearcore",
       "binaryDir": "${sourceDir}/build/lathe",
-      "cacheVariables": { "LATHE": "ON" }
+      "cacheVariables": {
+        "LATHE": "ON"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "clearcore", "configurePreset": "clearcore" },
-    { "name": "lathe", "configurePreset": "lathe" }
+    {
+      "name": "clearcore",
+      "configurePreset": "clearcore"
+    },
+    {
+      "name": "mill",
+      "configurePreset": "mill"
+    },
+    {
+      "name": "lathe",
+      "configurePreset": "lathe"
+    }
   ]
 }
