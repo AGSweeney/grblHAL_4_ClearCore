@@ -7,7 +7,16 @@
       "binaryDir": "${sourceDir}/build/clearcore",
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "lathe",
+      "inherits": "clearcore",
+      "binaryDir": "${sourceDir}/build/lathe",
+      "cacheVariables": { "LATHE": "ON" }
     }
   ],
-  "buildPresets": [ { "name": "clearcore", "configurePreset": "clearcore" } ]
+  "buildPresets": [
+    { "name": "clearcore", "configurePreset": "clearcore" },
+    { "name": "lathe", "configurePreset": "lathe" }
+  ]
 }

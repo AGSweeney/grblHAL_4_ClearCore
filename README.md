@@ -226,12 +226,12 @@ table).
 
 ### Lathe build (work in progress)
 
-`-DLATHE=ON` builds a lathe configuration. The spindle is a ClearPath-SD servo on M2, driven in step
-and direction by `src/spindle_servo.c`:
+The `lathe` preset (`-DLATHE=ON`, output in `build/lathe`) builds a lathe configuration. The spindle is
+a ClearPath-SD servo on M2, driven in step and direction by `src/spindle_servo.c`:
 
 ```
-cmake -S . -B build/lathe -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DCMAKE_BUILD_TYPE=Release -DLATHE=ON
-cmake --build build/lathe
+cmake --preset lathe
+cmake --build --preset lathe
 pwsh tools/flash.ps1 -Bin build/lathe/grblHAL.bin
 ```
 
